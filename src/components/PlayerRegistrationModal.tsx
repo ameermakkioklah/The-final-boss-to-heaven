@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Check, Globe, LogIn, LogOut, Shield, Sword, UserCheck, X } from 'lucide-react';
+import { Check, ExternalLink, Globe, LogIn, LogOut, Shield, Sword, UserCheck, X } from 'lucide-react';
 import { BLUEPRINT_CONSTRAINTS } from '../firebase';
 import type { Language } from '../game/types';
 import {
@@ -19,6 +19,7 @@ interface PlayerRegistrationModalProps {
   canDismiss: boolean;
   isSubmitting: boolean;
   submitError: string | null;
+  popupAuthIssue?: boolean;
   infoNotice: string | null;
   onGoogleSignInRestore: () => Promise<void>;
   onGoogleSignOut: () => Promise<void>;
@@ -46,6 +47,7 @@ const MODAL_COPY = {
     saving: 'جارٍ الحفظ...',
     closeAria: 'إغلاق',
     useSuggestion: (s: string) => `جرّب: ${s}`,
+    openExternalTab: 'فتح اللعبة في تبويب متصفح خارجي',
     trackedHint: 'الإحصائيات المسجلة: قتلات التنين · أسرع وقت · حالة الفوز/الهزيمة',
   },
   en: {
@@ -66,6 +68,7 @@ const MODAL_COPY = {
     saving: 'Saving...',
     closeAria: 'Close',
     useSuggestion: (s: string) => `Try: ${s}`,
+    openExternalTab: 'Open Game in External Browser Tab',
     trackedHint: 'Tracked stats: Dragon Kills · Best Clear Time · Victory / Defeat Status',
   },
 };
@@ -81,6 +84,7 @@ export function PlayerRegistrationModal({
   canDismiss,
   isSubmitting,
   submitError,
+  popupAuthIssue = false,
   infoNotice,
   onGoogleSignInRestore,
   onGoogleSignOut,
@@ -243,7 +247,20 @@ export function PlayerRegistrationModal({
             )}
 
             {submitError && (
-              <p className="mt-1.5 text-xs text-rose-400 break-words leading-relaxed">{submitError}</p>
+              <div className="mt-1.5 space-y-2">
+                <p className="text-xs text-rose-400 break-words leading-relaxed">{submitError}</p>
+                {popupAuthIssue && typeof window !== 'undefined' && (
+                  <a
+                    href={window.location.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full h-9 px-3 border border-sky-400/70 bg-[#122642] hover:bg-[#19355c] text-sky-200 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors duration-150"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t.openExternalTab}</span>
+                  </a>
+                )}
+              </div>
             )}
           </div>
 

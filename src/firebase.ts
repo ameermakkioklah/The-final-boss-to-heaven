@@ -7,7 +7,8 @@ const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
+export const googleSwitchAccountProvider = new GoogleAuthProvider();
+googleSwitchAccountProvider.setCustomParameters({ prompt: 'select_account' });
 
 export const BLUEPRINT_CONSTRAINTS = {
   uidPattern: /^[a-zA-Z0-9_\-]+$/,

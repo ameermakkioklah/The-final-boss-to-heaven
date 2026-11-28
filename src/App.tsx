@@ -24,7 +24,7 @@ import { CppCodePanel } from './components/CppCodePanel';
 import { DialogueBox } from './components/DialogueBox';
 import { LeaderboardPortal } from './components/LeaderboardPortal';
 import { PlayerRegistrationModal } from './components/PlayerRegistrationModal';
-import { auth, googleProvider } from './firebase';
+import { auth, googleProvider, googleSwitchAccountProvider } from './firebase';
 import type { DialogueCue } from './game/cutscene';
 import { PixelBattleEngine } from './game/engine';
 import { bossMusic } from './game/music';
@@ -406,6 +406,8 @@ export default function App() {
 
   // Guard against onAuthStateChanged / reconciliation racing with manual callsign submission
   const isManualAuthFlowRef = useRef(false);
+  const preferAccountPickerRef = useRef(false);
+  const [popupAuthIssue, setPopupAuthIssue] = useState(false);
 
   // Subscribe to Firebase Auth state & auto-restore existing Firestore player profile
   useEffect(() => {
@@ -649,15 +651,22 @@ export default function App() {
           ? `هذا النطاق (${host}) غير مضاف في النطاقات المصرح بها بـ Firebase Auth. أضفه في Firebase Console -> Authentication -> Settings -> Authorized domains، أو العب محلياً مؤقتاً.`
           : `Domain "${host}" is not authorized in Firebase Auth yet. Add "${host}" under Firebase Console -> Authentication -> Settings -> Authorized domains (project: solar-canyon-qbcxw).`;
       }
-      if (raw.includes('auth/popup-closed-by-user')) {
+      if (
+        raw.includes('auth/popup-closed-by-user') ||
+        raw.includes('auth/cancelled-popup-request')
+      ) {
         return lang === 'ar'
-          ? 'تم إغلاق نافذة تسجيل الدخول قبل إكمال العملية.'
-          : 'Sign-in window was closed before completing authentication.';
+          ? 'تم إغلاق نافذة تسجيل الدخول قبل إكمال العملية. إذا كنت تستخدم الموبايل أو متصفحاً مدمجاً، اسمح بالنوافذ المنبثقة أو افتح اللعبة في تبويب متصفح خارجي (Chrome/Safari) وحاول مجدداً.'
+          : 'Sign-in window was closed before completing authentication. On mobile or embedded browsers, allow popups or open the game in your main browser tab (Chrome/Safari) and try again.';
       }
-      if (raw.includes('auth/popup-blocked')) {
+      if (
+        raw.includes('auth/popup-blocked') ||
+        raw.includes('auth/web-storage-unsupported') ||
+        raw.includes('auth/operation-not-supported-in-this-environment')
+      ) {
         return lang === 'ar'
-          ? 'المتصفح منع النافذة المنبثقة لتسجيل الدخول. يرجى السماح بالنوافذ المنبثقة والمحاولة مجدداً.'
-          : 'Browser blocked the sign-in popup. Please allow popups for this site and try again.';
+          ? 'المتصفح منع نافذة تسجيل الدخول المنبثقة. يرجى السماح بالنوافذ المنبثقة أو فتح اللعبة في متصفح Chrome/Safari خارجي والمحاولة مجدداً.'
+          : 'Browser blocked the sign-in popup. Allow popups for this site or open the game in an external browser tab and try again.';
       }
       try {
         const parsed = JSON.parse(raw) as {
@@ -706,17 +715,54 @@ export default function App() {
     [lang],
   );
 
+  const signInWithGooglePopup = useCallback(async (): Promise<User> => {
+    if (auth.currentUser) {
+      return auth.currentUser;
+    }
+    const provider = preferAccountPickerRef.current
+      ? googleSwitchAccountProvider
+      : googleProvider;
+    try {
+      const cred = await signInWithPopup(auth, provider);
+      preferAccountPickerRef.current = false;
+      setPopupAuthIssue(false);
+      return cred.user;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const isPopupClosure =
+        msg.includes('auth/popup-closed-by-user') ||
+        msg.includes('auth/cancelled-popup-request');
+      if (isPopupClosure) {
+        // Mobile Safari/Chrome COOP sometimes reports popup closure right as OAuth token settles
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        await auth.authStateReady();
+        if (auth.currentUser) {
+          preferAccountPickerRef.current = false;
+          setPopupAuthIssue(false);
+          return auth.currentUser;
+        }
+      }
+      if (
+        isPopupClosure ||
+        msg.includes('auth/popup-blocked') ||
+        msg.includes('auth/web-storage-unsupported') ||
+        msg.includes('auth/operation-not-supported-in-this-environment')
+      ) {
+        setPopupAuthIssue(true);
+      }
+      throw err;
+    }
+  }, []);
+
   const handleGoogleSignInRestore = useCallback(async () => {
+    if (isManualAuthFlowRef.current) return;
     isManualAuthFlowRef.current = true;
     setIsRegistering(true);
     setRegError(null);
     setRegNotice(null);
+    setPopupAuthIssue(false);
     try {
-      let user = auth.currentUser;
-      if (!user) {
-        const cred = await signInWithPopup(auth, googleProvider);
-        user = cred.user;
-      }
+      const user = await signInWithGooglePopup();
       await ensureVerifiedAuthToken(user);
       const existing = await fetchOnlinePlayerProfile(user.uid);
       if (existing) {
@@ -741,13 +787,15 @@ export default function App() {
       isManualAuthFlowRef.current = false;
       setIsRegistering(false);
     }
-  }, [ensureVerifiedAuthToken, formatAuthActionError, lang]);
+  }, [ensureVerifiedAuthToken, formatAuthActionError, lang, signInWithGooglePopup]);
 
   const handleGoogleSignOut = useCallback(async () => {
     setIsRegistering(true);
     setRegError(null);
     setRegNotice(null);
+    setPopupAuthIssue(false);
     try {
+      preferAccountPickerRef.current = true;
       await signOut(auth);
       saveActiveSession(null);
       setActiveSession(null);
@@ -761,16 +809,14 @@ export default function App() {
 
   const handleOnlineRegister = useCallback(
     async (cleanedName: string) => {
+      if (isManualAuthFlowRef.current) return;
       isManualAuthFlowRef.current = true;
       setIsRegistering(true);
       setRegError(null);
       setRegNotice(null);
+      setPopupAuthIssue(false);
       try {
-        let user = auth.currentUser;
-        if (!user) {
-          const cred = await signInWithPopup(auth, googleProvider);
-          user = cred.user;
-        }
+        const user = await signInWithGooglePopup();
         await ensureVerifiedAuthToken(user);
         const savedName = await registerOrUpdateOnlinePlayer(
           user.uid,
@@ -792,7 +838,7 @@ export default function App() {
         setIsRegistering(false);
       }
     },
-    [ensureVerifiedAuthToken, formatAuthActionError, onlinePlayers],
+    [ensureVerifiedAuthToken, formatAuthActionError, onlinePlayers, signInWithGooglePopup],
   );
 
   const handleLocalRegister = useCallback(
@@ -1835,6 +1881,7 @@ export default function App() {
         canDismiss={Boolean(activeSession)}
         isSubmitting={isRegistering}
         submitError={regError}
+        popupAuthIssue={popupAuthIssue}
         infoNotice={regNotice}
         onGoogleSignInRestore={handleGoogleSignInRestore}
         onGoogleSignOut={handleGoogleSignOut}
@@ -1843,6 +1890,7 @@ export default function App() {
         onClose={() => {
           setRegNotice(null);
           setRegError(null);
+          setPopupAuthIssue(false);
           setRegModalOpen(false);
         }}
       />
