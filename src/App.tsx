@@ -704,11 +704,14 @@ export default function App() {
         // Ignore transient reload error and proceed to token refresh
       }
       await user.getIdToken(true);
-      if (!user.emailVerified) {
+      const isGoogleProvider = user.providerData.some(
+        (p) => p.providerId === 'google.com',
+      );
+      if (!user.emailVerified && !isGoogleProvider) {
         throw new Error(
           lang === 'ar'
-            ? 'حساب Google هذا غير موثّق البريد الإلكتروني. يرجى استخدام حساب Gmail موثّق للربط.'
-            : 'This Google account email is not verified. Please sign in with a verified Gmail/Google account.',
+            ? 'هذا الحساب غير موثّق البريد الإلكتروني. يرجى تسجيل الدخول بحساب Google موثّق.'
+            : 'This account email is not verified. Please sign in with a verified Google account.',
         );
       }
     },
