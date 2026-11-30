@@ -25,6 +25,7 @@ import { CppCodePanel } from './components/CppCodePanel';
 import { DialogueBox } from './components/DialogueBox';
 import { LeaderboardPortal } from './components/LeaderboardPortal';
 import { PlayerRegistrationModal } from './components/PlayerRegistrationModal';
+import { TouchControls } from './components/TouchControls';
 import { auth, googleProvider, googleSwitchAccountProvider } from './firebase';
 import type { DialogueCue } from './game/cutscene';
 import { PixelBattleEngine } from './game/engine';
@@ -345,6 +346,35 @@ export default function App() {
   const [connectedController, setConnectedController] = useState<ConnectedControllerInfo | null>(
     null,
   );
+  const hasTouchedRef = useRef(false);
+  const [isTouchLayout, setIsTouchLayout] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+    const anyCoarse = window.matchMedia?.('(any-pointer: coarse)').matches ?? false;
+    return coarse || anyCoarse || window.innerWidth < 1024;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const updateTouchLayout = () => {
+      const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+      const anyCoarse = window.matchMedia?.('(any-pointer: coarse)').matches ?? false;
+      setIsTouchLayout(hasTouchedRef.current || coarse || anyCoarse || window.innerWidth < 1024);
+    };
+    const onFirstTouch = () => {
+      hasTouchedRef.current = true;
+      setIsTouchLayout(true);
+    };
+    const mq = window.matchMedia?.('(pointer: coarse)');
+    mq?.addEventListener?.('change', updateTouchLayout);
+    window.addEventListener('resize', updateTouchLayout);
+    window.addEventListener('touchstart', onFirstTouch, { passive: true, once: true });
+    return () => {
+      mq?.removeEventListener?.('change', updateTouchLayout);
+      window.removeEventListener('resize', updateTouchLayout);
+      window.removeEventListener('touchstart', onFirstTouch);
+    };
+  }, []);
 
   // Player Identity & Online Sync State
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -1314,7 +1344,7 @@ export default function App() {
         {/* Interactive HTML5 2D Pixel Game Arena */}
         <section
           aria-label={t.gamePaneLabel}
-          className={`relative min-h-[340px] sm:min-h-[430px] lg:min-h-0 h-full flex flex-col border-2 border-[#352c4a] overflow-hidden bg-[#0d0b14] pixel-frame ${
+          className={`relative min-h-[380px] sm:min-h-[460px] lg:min-h-0 h-full flex flex-col border-2 border-[#352c4a] overflow-hidden bg-[#0d0b14] pixel-frame ${
             !expandedGame && swapSides ? 'lg:order-2' : 'lg:order-1'
           }`}
         >
@@ -1322,7 +1352,7 @@ export default function App() {
           <div
             ref={gameStageRef}
             tabIndex={0}
-            className="relative flex-1 min-h-0 flex items-center justify-center bg-gradient-to-b from-[#293f47] via-[#4a747c] to-[#211F24] outline-none"
+            className="relative flex-1 min-h-0 flex items-center justify-center bg-gradient-to-b from-[#293f47] via-[#4a747c] to-[#211F24] outline-none touch-none"
             onContextMenu={(e) => {
               if (gameState === 'PLAYING') {
                 e.preventDefault();
@@ -1331,7 +1361,7 @@ export default function App() {
             }}
             onPointerDown={(e) => {
               gameStageRef.current?.focus({ preventScroll: true });
-              if (gameState === 'PLAYING') {
+              if (gameState === 'PLAYING' && e.pointerType !== 'touch') {
                 if (e.button === 0) {
                   engineRef.current?.triggerAttack();
                 } else if (e.button === 2) {
@@ -1657,207 +1687,225 @@ export default function App() {
                 </div>
 
                 {/* Bottom Direct-Control Pads */}
-                <div
-                  dir="ltr"
-                  className="flex items-end justify-between gap-2 w-full pointer-events-auto"
-                >
-                  {/* Movement & Jump Pad */}
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      aria-label="Move Left"
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        engineRef.current?.setMoveLeft(true);
-                      }}
-                      onPointerUp={() => engineRef.current?.setMoveLeft(false)}
-                      onPointerLeave={() => engineRef.current?.setMoveLeft(false)}
-                      onPointerCancel={() => engineRef.current?.setMoveLeft(false)}
-                      className="h-10 w-10 sm:h-11 sm:w-11 flex items-center justify-center border-2 border-[#594b78] bg-[#161124]/88 active:bg-[#2d2345] text-[#f4efe6] pixel-frame cursor-pointer touch-none"
-                    >
-                      <ArrowLeft className="w-4 h-4" />
-                    </button>
+                {isTouchLayout ? (
+                  <TouchControls
+                    lang={lang}
+                    hud={hud}
+                    disabled={hud.cutsceneActive || hud.lastDanceCinematic || gameState !== 'PLAYING'}
+                    onMoveLeft={(held) => engineRef.current?.setMoveLeft(held)}
+                    onMoveRight={(held) => engineRef.current?.setMoveRight(held)}
+                    onDownHeld={(held) => engineRef.current?.setDownHeld(held)}
+                    onJumpPress={() => engineRef.current?.triggerJump()}
+                    onJumpRelease={() => engineRef.current?.setJumpHeld(false)}
+                    onAttack={() => engineRef.current?.triggerAttack()}
+                    onParry={() => engineRef.current?.triggerParry()}
+                    onDash={() => engineRef.current?.triggerDash()}
+                    onHeal={() => engineRef.current?.triggerHeal()}
+                    onInteract={() => engineRef.current?.triggerInteract()}
+                  />
+                ) : (
+                  <div
+                    dir="ltr"
+                    className="flex items-end justify-between gap-2 w-full pointer-events-auto"
+                  >
+                    {/* Movement & Jump Pad */}
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-label="Move Left"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          engineRef.current?.setMoveLeft(true);
+                        }}
+                        onPointerUp={() => engineRef.current?.setMoveLeft(false)}
+                        onPointerLeave={() => engineRef.current?.setMoveLeft(false)}
+                        onPointerCancel={() => engineRef.current?.setMoveLeft(false)}
+                        className="h-10 w-10 sm:h-11 sm:w-11 flex items-center justify-center border-2 border-[#594b78] bg-[#161124]/88 active:bg-[#2d2345] text-[#f4efe6] pixel-frame cursor-pointer touch-none"
+                      >
+                        <ArrowLeft className="w-4 h-4" />
+                      </button>
 
-                    <button
-                      type="button"
-                      aria-label="Jump"
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        engineRef.current?.triggerJump();
-                      }}
-                      onPointerUp={() => engineRef.current?.setJumpHeld(false)}
-                      className="h-10 w-10 sm:h-11 sm:w-11 flex items-center justify-center border-2 border-[#594b78] bg-[#161124]/88 active:bg-[#2d2345] text-amber-200 pixel-frame cursor-pointer touch-none"
-                    >
-                      <ArrowUp className="w-4 h-4" />
-                    </button>
+                      <button
+                        type="button"
+                        aria-label="Jump"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          engineRef.current?.triggerJump();
+                        }}
+                        onPointerUp={() => engineRef.current?.setJumpHeld(false)}
+                        className="h-10 w-10 sm:h-11 sm:w-11 flex items-center justify-center border-2 border-[#594b78] bg-[#161124]/88 active:bg-[#2d2345] text-amber-200 pixel-frame cursor-pointer touch-none"
+                      >
+                        <ArrowUp className="w-4 h-4" />
+                      </button>
 
-                    <button
-                      type="button"
-                      aria-label="Move Right"
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        engineRef.current?.setMoveRight(true);
-                      }}
-                      onPointerUp={() => engineRef.current?.setMoveRight(false)}
-                      onPointerLeave={() => engineRef.current?.setMoveRight(false)}
-                      onPointerCancel={() => engineRef.current?.setMoveRight(false)}
-                      className="h-10 w-10 sm:h-11 sm:w-11 flex items-center justify-center border-2 border-[#594b78] bg-[#161124]/88 active:bg-[#2d2345] text-[#f4efe6] pixel-frame cursor-pointer touch-none"
-                    >
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        aria-label="Move Right"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          engineRef.current?.setMoveRight(true);
+                        }}
+                        onPointerUp={() => engineRef.current?.setMoveRight(false)}
+                        onPointerLeave={() => engineRef.current?.setMoveRight(false)}
+                        onPointerCancel={() => engineRef.current?.setMoveRight(false)}
+                        className="h-10 w-10 sm:h-11 sm:w-11 flex items-center justify-center border-2 border-[#594b78] bg-[#161124]/88 active:bg-[#2d2345] text-[#f4efe6] pixel-frame cursor-pointer touch-none"
+                      >
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    </div>
 
-                  {/* Action Skills Pad */}
-                  <div className="flex items-center gap-1.5 flex-wrap justify-end">
-                    <button
-                      type="button"
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        engineRef.current?.triggerInteract();
-                      }}
-                      className={`h-10 sm:h-11 px-2.5 border-2 active:translate-y-0.5 text-[#f4efe6] font-bold text-xs flex flex-col items-center justify-center pixel-frame cursor-pointer touch-none whitespace-nowrap ${
-                        hud.activeBuff
-                          ? 'border-amber-300 bg-[#4c2810]/95'
-                          : hud.activeSkillDrop
-                            ? 'border-fuchsia-300 bg-[#3a164d]/95 hover:border-amber-300'
-                            : 'border-[#5a4270] bg-[#1e162e]/90'
-                      }`}
-                    >
-                      <span>
-                        {hud.activeBuff
-                          ? t.skillLabel[hud.activeBuff]
-                          : hud.activeSkillDrop
-                            ? t.skillLabel[hud.activeSkillDrop]
-                            : t.skillTitle}
-                      </span>
-                      <span
-                        className={`font-mono-num text-[9px] ${
+                    {/* Action Skills Pad */}
+                    <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                      <button
+                        type="button"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          engineRef.current?.triggerInteract();
+                        }}
+                        className={`h-10 sm:h-11 px-2.5 border-2 active:translate-y-0.5 text-[#f4efe6] font-bold text-xs flex flex-col items-center justify-center pixel-frame cursor-pointer touch-none whitespace-nowrap ${
                           hud.activeBuff
-                            ? 'text-amber-300'
+                            ? 'border-amber-300 bg-[#4c2810]/95'
                             : hud.activeSkillDrop
-                              ? 'text-fuchsia-200'
-                              : 'text-purple-200'
+                              ? 'border-fuchsia-300 bg-[#3a164d]/95 hover:border-amber-300'
+                              : 'border-[#5a4270] bg-[#1e162e]/90'
                         }`}
                       >
-                        {hud.activeBuff
-                          ? `${hud.activeBuffTimer.toFixed(1)}s`
-                          : hud.activeSkillDrop
-                            ? t.skillActiveLabel
-                            : t.skillInLabel(hud.nextSkillIn)}
-                      </span>
-                    </button>
+                        <span>
+                          {hud.activeBuff
+                            ? t.skillLabel[hud.activeBuff]
+                            : hud.activeSkillDrop
+                              ? t.skillLabel[hud.activeSkillDrop]
+                              : t.skillTitle}
+                        </span>
+                        <span
+                          className={`font-mono-num text-[9px] ${
+                            hud.activeBuff
+                              ? 'text-amber-300'
+                              : hud.activeSkillDrop
+                                ? 'text-fuchsia-200'
+                                : 'text-purple-200'
+                          }`}
+                        >
+                          {hud.activeBuff
+                            ? `${hud.activeBuffTimer.toFixed(1)}s`
+                            : hud.activeSkillDrop
+                              ? t.skillActiveLabel
+                              : t.skillInLabel(hud.nextSkillIn)}
+                        </span>
+                      </button>
 
-                    <button
-                      type="button"
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        engineRef.current?.triggerInteract();
-                      }}
-                      className={`h-10 sm:h-11 px-2.5 border-2 active:translate-y-0.5 text-[#f4efe6] font-bold text-xs flex flex-col items-center justify-center pixel-frame cursor-pointer touch-none whitespace-nowrap ${
-                        hud.activeDropWeapon
-                          ? 'border-cyan-300 bg-[#153e4d]/95 hover:border-amber-300'
-                          : 'border-[#6e7e99] bg-[#1e2436]/90'
-                      }`}
-                    >
-                      <span>{t.weaponLabel[hud.weapon]}</span>
-                      <span
-                        className={`font-mono-num text-[9px] ${
-                          hud.activeDropWeapon ? 'text-cyan-300' : 'text-slate-300'
+                      <button
+                        type="button"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          engineRef.current?.triggerInteract();
+                        }}
+                        className={`h-10 sm:h-11 px-2.5 border-2 active:translate-y-0.5 text-[#f4efe6] font-bold text-xs flex flex-col items-center justify-center pixel-frame cursor-pointer touch-none whitespace-nowrap ${
+                          hud.activeDropWeapon
+                            ? 'border-cyan-300 bg-[#153e4d]/95 hover:border-amber-300'
+                            : 'border-[#6e7e99] bg-[#1e2436]/90'
                         }`}
                       >
-                        {hud.activeDropWeapon ? t.dropActiveLabel : t.dropInLabel(hud.nextDropIn)}
-                      </span>
-                    </button>
+                        <span>{t.weaponLabel[hud.weapon]}</span>
+                        <span
+                          className={`font-mono-num text-[9px] ${
+                            hud.activeDropWeapon ? 'text-cyan-300' : 'text-slate-300'
+                          }`}
+                        >
+                          {hud.activeDropWeapon ? t.dropActiveLabel : t.dropInLabel(hud.nextDropIn)}
+                        </span>
+                      </button>
 
-                    <button
-                      type="button"
-                      disabled={hud.dashCooldown > 0}
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        engineRef.current?.triggerDash();
-                      }}
-                      className="h-10 sm:h-11 px-2.5 border-2 border-sky-400/80 bg-[#183354]/90 hover:bg-[#214570] active:translate-y-0.5 disabled:opacity-50 text-sky-100 font-bold text-xs flex flex-col items-center justify-center pixel-frame cursor-pointer touch-none whitespace-nowrap"
-                    >
-                      <span>{t.dashBtn}</span>
-                      <span className="font-mono-num text-[9px] text-sky-300">
-                        {hud.dashCooldown > 0
-                          ? `${hud.dashCooldown.toFixed(1)}s`
-                          : connectedController
-                            ? connectedController.family === 'playstation'
-                              ? '○'
-                              : 'B'
-                            : 'SHIFT'}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={hud.parryCooldown > 0}
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        engineRef.current?.triggerParry();
-                      }}
-                      className="h-10 sm:h-11 px-2.5 border-2 border-amber-400/85 bg-[#4a3515]/90 hover:bg-[#66491d] active:translate-y-0.5 disabled:opacity-50 text-amber-100 font-bold text-xs flex flex-col items-center justify-center pixel-frame cursor-pointer touch-none whitespace-nowrap"
-                    >
-                      <span className="flex items-center gap-1">
-                        <Shield className="w-3 h-3" />
-                        {t.parryBtn}
-                      </span>
-                      <span className="font-mono-num text-[9px] text-amber-200">
-                        {hud.parryCooldown > 0
-                          ? `${hud.parryCooldown.toFixed(1)}s`
-                          : connectedController
-                            ? connectedController.family === 'playstation'
-                              ? 'L1 / L2'
-                              : 'LB / LT'
-                            : 'Q / R-CLK'}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={hud.healCooldown > 0 || hud.healCharges <= 0}
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        engineRef.current?.triggerHeal();
-                      }}
-                      className="h-10 sm:h-11 px-2.5 border-2 border-[#6ee7b7] bg-[#167a56]/92 hover:bg-[#1b9167] active:translate-y-0.5 disabled:opacity-45 disabled:border-[#4b5563] disabled:bg-[#1f2937]/80 text-white font-bold text-xs flex flex-col items-center justify-center pixel-frame cursor-pointer touch-none whitespace-nowrap"
-                    >
-                      <span>{t.healBtn} (+{BATTLE_CONFIG.warriorHeal})</span>
-                      <span className="font-mono-num text-[9px] text-emerald-100">
-                        {hud.healCharges <= 0
-                          ? t.noHealsLeft
-                          : hud.healCooldown > 0
-                            ? `${hud.healCooldown.toFixed(1)}s`
+                      <button
+                        type="button"
+                        disabled={hud.dashCooldown > 0}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          engineRef.current?.triggerDash();
+                        }}
+                        className="h-10 sm:h-11 px-2.5 border-2 border-sky-400/80 bg-[#183354]/90 hover:bg-[#214570] active:translate-y-0.5 disabled:opacity-50 text-sky-100 font-bold text-xs flex flex-col items-center justify-center pixel-frame cursor-pointer touch-none whitespace-nowrap"
+                      >
+                        <span>{t.dashBtn}</span>
+                        <span className="font-mono-num text-[9px] text-sky-300">
+                          {hud.dashCooldown > 0
+                            ? `${hud.dashCooldown.toFixed(1)}s`
                             : connectedController
                               ? connectedController.family === 'playstation'
-                                ? `${hud.healCharges}/${hud.maxHealCharges} · R2`
-                                : `${hud.healCharges}/${hud.maxHealCharges} · RT`
-                              : `${hud.healCharges}/${hud.maxHealCharges} · H`}
-                      </span>
-                    </button>
+                                ? '○'
+                                : 'B'
+                              : 'SHIFT'}
+                        </span>
+                      </button>
 
-                    <button
-                      type="button"
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        engineRef.current?.triggerAttack();
-                      }}
-                      className="h-10 sm:h-11 px-3 border-2 border-[#f59e0b] bg-[#b82d2d]/95 hover:bg-[#d13b3b] active:translate-y-0.5 text-white font-bold text-xs flex flex-col items-center justify-center pixel-frame cursor-pointer touch-none whitespace-nowrap"
-                    >
-                      <span>
-                        {t.attackBtn} {hud.comboStep > 0 ? `${hud.comboStep}/3` : ''}
-                      </span>
-                      <span className="font-mono-num text-[9px] text-amber-200">
-                        {connectedController
-                          ? connectedController.family === 'playstation'
-                            ? '□ / R1'
-                            : 'X / RB'
-                          : 'J / CLICK'}
-                      </span>
-                    </button>
+                      <button
+                        type="button"
+                        disabled={hud.parryCooldown > 0}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          engineRef.current?.triggerParry();
+                        }}
+                        className="h-10 sm:h-11 px-2.5 border-2 border-amber-400/85 bg-[#4a3515]/90 hover:bg-[#66491d] active:translate-y-0.5 disabled:opacity-50 text-amber-100 font-bold text-xs flex flex-col items-center justify-center pixel-frame cursor-pointer touch-none whitespace-nowrap"
+                      >
+                        <span className="flex items-center gap-1">
+                          <Shield className="w-3 h-3" />
+                          {t.parryBtn}
+                        </span>
+                        <span className="font-mono-num text-[9px] text-amber-200">
+                          {hud.parryCooldown > 0
+                            ? `${hud.parryCooldown.toFixed(1)}s`
+                            : connectedController
+                              ? connectedController.family === 'playstation'
+                                ? 'L1 / L2'
+                                : 'LB / LT'
+                              : 'Q / R-CLK'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={hud.healCooldown > 0 || hud.healCharges <= 0}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          engineRef.current?.triggerHeal();
+                        }}
+                        className="h-10 sm:h-11 px-2.5 border-2 border-[#6ee7b7] bg-[#167a56]/92 hover:bg-[#1b9167] active:translate-y-0.5 disabled:opacity-45 disabled:border-[#4b5563] disabled:bg-[#1f2937]/80 text-white font-bold text-xs flex flex-col items-center justify-center pixel-frame cursor-pointer touch-none whitespace-nowrap"
+                      >
+                        <span>{t.healBtn} (+{BATTLE_CONFIG.warriorHeal})</span>
+                        <span className="font-mono-num text-[9px] text-emerald-100">
+                          {hud.healCharges <= 0
+                            ? t.noHealsLeft
+                            : hud.healCooldown > 0
+                              ? `${hud.healCooldown.toFixed(1)}s`
+                              : connectedController
+                                ? connectedController.family === 'playstation'
+                                  ? `${hud.healCharges}/${hud.maxHealCharges} · R2`
+                                  : `${hud.healCharges}/${hud.maxHealCharges} · RT`
+                                : `${hud.healCharges}/${hud.maxHealCharges} · H`}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          engineRef.current?.triggerAttack();
+                        }}
+                        className="h-10 sm:h-11 px-3 border-2 border-[#f59e0b] bg-[#b82d2d]/95 hover:bg-[#d13b3b] active:translate-y-0.5 text-white font-bold text-xs flex flex-col items-center justify-center pixel-frame cursor-pointer touch-none whitespace-nowrap"
+                      >
+                        <span>
+                          {t.attackBtn} {hud.comboStep > 0 ? `${hud.comboStep}/3` : ''}
+                        </span>
+                        <span className="font-mono-num text-[9px] text-amber-200">
+                          {connectedController
+                            ? connectedController.family === 'playstation'
+                              ? '□ / R1'
+                              : 'X / RB'
+                            : 'J / CLICK'}
+                        </span>
+                      </button>
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
             )}
 
