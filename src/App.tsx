@@ -7,6 +7,7 @@ import {
   ArrowUp,
   Clock,
   Code2,
+  Gamepad2,
   Globe,
   Maximize2,
   Minimize2,
@@ -27,6 +28,7 @@ import { PlayerRegistrationModal } from './components/PlayerRegistrationModal';
 import { auth, googleProvider, googleSwitchAccountProvider } from './firebase';
 import type { DialogueCue } from './game/cutscene';
 import { PixelBattleEngine } from './game/engine';
+import { GamepadManager, type ConnectedControllerInfo } from './game/gamepad';
 import { bossMusic } from './game/music';
 import { sound } from './game/sound';
 import {
@@ -74,7 +76,11 @@ const COPY = {
     startBtn: 'ابدأ المعركة',
     playingAsLabel: (name: string) => `تلعب باسم: ${name}`,
     controlsHint:
-      'A/D حركة · W/Space قفز · S انقضاض · J/نقر هجوم · Q/كلك يمين صد · Shift دحرجة · E التقاط سلاح أو مهارة · H علاج',
+      'A/D حركة · W/Space قفز · S انقضاض · J/نقر هجوم · Q/كلك يمين صد · Shift دحرجة · E التقاط · H علاج · يد Xbox / PS4 / PS5',
+    psControlsHint:
+      'يد التحكم (PlayStation): عصا/أسهم حركة · ✕ قفز · ↓ انقضاض · □ أو R1 هجوم · L1/L2 صد · ○ دحرجة · △ التقاط · R2/↑ علاج · Options إيقاف',
+    xboxControlsHint:
+      'يد التحكم (Xbox): عصا/أسهم حركة · A قفز · ↓ انقضاض · X أو RB هجوم · LB/LT صد · B دحرجة · Y التقاط · RT/↑ علاج · Menu إيقاف',
     warriorName: 'المحارب',
     dragonName: 'التنين المدرع',
     stunnedTag: 'مذهول!',
@@ -161,7 +167,11 @@ const COPY = {
     startBtn: 'Start Battle',
     playingAsLabel: (name: string) => `Playing as: ${name}`,
     controlsHint:
-      'A/D Move · W/Space Jump · S Dive Slam · J/Click Combo · Q/Right-Click Parry · Shift Roll · E Pickup · H Heal',
+      'A/D Move · W/Space Jump · S Dive Slam · J/Click Combo · Q/Right-Click Parry · Shift Roll · E Pickup · H Heal · Xbox / PS4 / PS5 Ready',
+    psControlsHint:
+      'PlayStation Controller: Stick/D-Pad Move · ✕ Jump · ↓ Slam · □/R1 Combo · L1/L2 Parry · ○ Roll · △ Pickup · R2/↑ Heal · Options Pause',
+    xboxControlsHint:
+      'Xbox Controller: Stick/D-Pad Move · A Jump · ↓ Slam · X/RB Combo · LB/LT Parry · B Roll · Y Pickup · RT/↑ Heal · Menu Pause',
     warriorName: 'Warrior',
     dragonName: 'Armored Wyvern',
     stunnedTag: 'STUNNED!',
@@ -332,6 +342,9 @@ export default function App() {
   const [swapSides, setSwapSides] = useState(false);
   const [sidePanel, setSidePanel] = useState<'leaderboard' | 'code'>('leaderboard');
   const [gameState, setGameState] = useState<GameState>('TITLE');
+  const [connectedController, setConnectedController] = useState<ConnectedControllerInfo | null>(
+    null,
+  );
 
   // Player Identity & Online Sync State
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -1061,6 +1074,120 @@ export default function App() {
     };
   }, [gameState, regModalOpen, startNewBattle, toggleMute]);
 
+  // Gamepad API Support (Xbox, PS4 DualShock 4, PS5 DualSense & Generic USB/Bluetooth Controllers)
+  const gamepadManagerRef = useRef<GamepadManager | null>(null);
+  const gamepadHandlersRef = useRef({
+    isBlocked: () => regModalOpen,
+    getGameState: () => gameState,
+    isCutsceneActive: () => hud.cutsceneActive,
+    onMoveLeft: (held: boolean) => engineRef.current?.setMoveLeft(held),
+    onMoveRight: (held: boolean) => engineRef.current?.setMoveRight(held),
+    onDownHeld: (held: boolean) => engineRef.current?.setDownHeld(held),
+    onJumpPress: () => engineRef.current?.triggerJump(),
+    onJumpRelease: () => engineRef.current?.setJumpHeld(false),
+    onAttack: () => engineRef.current?.triggerAttack(),
+    onParry: () => engineRef.current?.triggerParry(),
+    onDash: () => engineRef.current?.triggerDash(),
+    onHeal: () => engineRef.current?.triggerHeal(),
+    onInteract: () => engineRef.current?.triggerInteract(),
+    onTogglePause: () => {
+      sound.playUiTick();
+      setGameState((prev) => (prev === 'PLAYING' ? 'PAUSED' : prev === 'PAUSED' ? 'PLAYING' : prev));
+    },
+    onSkipCutscene: () => engineRef.current?.skipCutscene(),
+    onStartOrConfirm: () => startNewBattle(false),
+    onRestartBattle: () => startNewBattle(false),
+    onReturnToTitle: () => returnToTitle(),
+    onConnectionChange: (info: ConnectedControllerInfo | null) => setConnectedController(info),
+  });
+
+  gamepadHandlersRef.current = {
+    isBlocked: () => regModalOpen,
+    getGameState: () => gameState,
+    isCutsceneActive: () => hud.cutsceneActive,
+    onMoveLeft: (held: boolean) => engineRef.current?.setMoveLeft(held),
+    onMoveRight: (held: boolean) => engineRef.current?.setMoveRight(held),
+    onDownHeld: (held: boolean) => engineRef.current?.setDownHeld(held),
+    onJumpPress: () => engineRef.current?.triggerJump(),
+    onJumpRelease: () => engineRef.current?.setJumpHeld(false),
+    onAttack: () => engineRef.current?.triggerAttack(),
+    onParry: () => engineRef.current?.triggerParry(),
+    onDash: () => engineRef.current?.triggerDash(),
+    onHeal: () => engineRef.current?.triggerHeal(),
+    onInteract: () => engineRef.current?.triggerInteract(),
+    onTogglePause: () => {
+      sound.playUiTick();
+      setGameState((prev) => (prev === 'PLAYING' ? 'PAUSED' : prev === 'PAUSED' ? 'PLAYING' : prev));
+    },
+    onSkipCutscene: () => engineRef.current?.skipCutscene(),
+    onStartOrConfirm: () => startNewBattle(false),
+    onRestartBattle: () => startNewBattle(false),
+    onReturnToTitle: () => returnToTitle(),
+    onConnectionChange: (info: ConnectedControllerInfo | null) => setConnectedController(info),
+  };
+
+  useEffect(() => {
+    const manager = new GamepadManager({
+      isBlocked: () => gamepadHandlersRef.current.isBlocked(),
+      getGameState: () => gamepadHandlersRef.current.getGameState(),
+      isCutsceneActive: () => gamepadHandlersRef.current.isCutsceneActive(),
+      onMoveLeft: (held) => gamepadHandlersRef.current.onMoveLeft(held),
+      onMoveRight: (held) => gamepadHandlersRef.current.onMoveRight(held),
+      onDownHeld: (held) => gamepadHandlersRef.current.onDownHeld(held),
+      onJumpPress: () => gamepadHandlersRef.current.onJumpPress(),
+      onJumpRelease: () => gamepadHandlersRef.current.onJumpRelease(),
+      onAttack: () => gamepadHandlersRef.current.onAttack(),
+      onParry: () => gamepadHandlersRef.current.onParry(),
+      onDash: () => gamepadHandlersRef.current.onDash(),
+      onHeal: () => gamepadHandlersRef.current.onHeal(),
+      onInteract: () => gamepadHandlersRef.current.onInteract(),
+      onTogglePause: () => gamepadHandlersRef.current.onTogglePause(),
+      onSkipCutscene: () => gamepadHandlersRef.current.onSkipCutscene(),
+      onStartOrConfirm: () => gamepadHandlersRef.current.onStartOrConfirm(),
+      onRestartBattle: () => gamepadHandlersRef.current.onRestartBattle(),
+      onReturnToTitle: () => gamepadHandlersRef.current.onReturnToTitle(),
+      onConnectionChange: (info) => gamepadHandlersRef.current.onConnectionChange(info),
+    });
+    gamepadManagerRef.current = manager;
+    manager.start();
+    return () => {
+      manager.stop();
+      gamepadManagerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (gameState !== 'PLAYING' || regModalOpen) {
+      gamepadManagerRef.current?.releaseMovementHolds();
+    }
+  }, [gameState, regModalOpen]);
+
+  const lastRumbledEventRef = useRef<CombatEvent>(hud.lastEvent);
+  useEffect(() => {
+    if (hud.lastEvent === lastRumbledEventRef.current) return;
+    lastRumbledEventRef.current = hud.lastEvent;
+    if (gameState !== 'PLAYING' || !connectedController) return;
+    const manager = gamepadManagerRef.current;
+    if (!manager) return;
+
+    switch (hud.lastEvent.type) {
+      case 'warrior_attack':
+        manager.rumble(hud.lastEvent.crit ? 110 : 55, hud.lastEvent.crit ? 0.55 : 0.2, hud.lastEvent.crit ? 0.65 : 0.25);
+        break;
+      case 'warrior_parry':
+        manager.rumble(120, 0.5, 0.75);
+        break;
+      case 'dragon_attack':
+        manager.rumble(140, 0.45, 0.8);
+        break;
+      case 'dragon_phase2':
+      case 'warrior_awakening':
+      case 'last_dance':
+        manager.rumble(220, 0.75, 0.95);
+        break;
+    }
+  }, [connectedController, gameState, hud.lastEvent]);
+
   const warriorBarPct = Math.min(100, Math.round((hud.warriorHp / Math.max(1, hud.warriorMaxHp)) * 100));
   const dragonBarPct = Math.min(100, Math.round((hud.dragonHp / Math.max(1, hud.dragonMaxHp)) * 100));
   const isOverhealed = hud.warriorHp > hud.warriorMaxHp;
@@ -1256,9 +1383,21 @@ export default function App() {
                   </button>
                 </div>
 
-                <p className="text-center text-[11px] sm:text-xs text-[#e0d6ec] font-mono-num tracking-wide">
-                  {t.controlsHint}
-                </p>
+                <div className="flex flex-col items-center gap-1.5">
+                  {connectedController && (
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 border border-sky-400/50 bg-[#122036]/90 text-[11px] font-mono-num text-sky-200">
+                      <Gamepad2 className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                      <span>{connectedController.shortLabel}</span>
+                    </div>
+                  )}
+                  <p className="text-center text-[11px] sm:text-xs text-[#e0d6ec] font-mono-num tracking-wide">
+                    {connectedController
+                      ? connectedController.family === 'playstation'
+                        ? t.psControlsHint
+                        : t.xboxControlsHint
+                      : t.controlsHint}
+                  </p>
+                </div>
               </div>
             )}
 
@@ -1641,7 +1780,13 @@ export default function App() {
                     >
                       <span>{t.dashBtn}</span>
                       <span className="font-mono-num text-[9px] text-sky-300">
-                        {hud.dashCooldown > 0 ? `${hud.dashCooldown.toFixed(1)}s` : 'SHIFT'}
+                        {hud.dashCooldown > 0
+                          ? `${hud.dashCooldown.toFixed(1)}s`
+                          : connectedController
+                            ? connectedController.family === 'playstation'
+                              ? '○'
+                              : 'B'
+                            : 'SHIFT'}
                       </span>
                     </button>
 
@@ -1659,7 +1804,13 @@ export default function App() {
                         {t.parryBtn}
                       </span>
                       <span className="font-mono-num text-[9px] text-amber-200">
-                        {hud.parryCooldown > 0 ? `${hud.parryCooldown.toFixed(1)}s` : 'Q / R-CLK'}
+                        {hud.parryCooldown > 0
+                          ? `${hud.parryCooldown.toFixed(1)}s`
+                          : connectedController
+                            ? connectedController.family === 'playstation'
+                              ? 'L1 / L2'
+                              : 'LB / LT'
+                            : 'Q / R-CLK'}
                       </span>
                     </button>
 
@@ -1678,7 +1829,11 @@ export default function App() {
                           ? t.noHealsLeft
                           : hud.healCooldown > 0
                             ? `${hud.healCooldown.toFixed(1)}s`
-                            : `${hud.healCharges}/${hud.maxHealCharges} · H`}
+                            : connectedController
+                              ? connectedController.family === 'playstation'
+                                ? `${hud.healCharges}/${hud.maxHealCharges} · R2`
+                                : `${hud.healCharges}/${hud.maxHealCharges} · RT`
+                              : `${hud.healCharges}/${hud.maxHealCharges} · H`}
                       </span>
                     </button>
 
@@ -1693,7 +1848,13 @@ export default function App() {
                       <span>
                         {t.attackBtn} {hud.comboStep > 0 ? `${hud.comboStep}/3` : ''}
                       </span>
-                      <span className="font-mono-num text-[9px] text-amber-200">J / CLICK</span>
+                      <span className="font-mono-num text-[9px] text-amber-200">
+                        {connectedController
+                          ? connectedController.family === 'playstation'
+                            ? '□ / R1'
+                            : 'X / RB'
+                          : 'J / CLICK'}
+                      </span>
                     </button>
                   </div>
                 </div>
