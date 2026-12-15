@@ -484,7 +484,10 @@ export class CutsceneDirector {
     this.stepTime += dt;
 
     const audioBusy =
-      this.awaitingAudioStart || this.activeAudioPlaying || this.postAudioPauseTimer > 0;
+      this.awaitingAudioStart ||
+      this.activeAudioPlaying ||
+      this.postAudioPauseTimer > 0 ||
+      this.dialogueTimer > 0;
 
     if (this.phase === 'FIRST_ENTRY_WALK') {
       this.walkScrapeAccum += dt;
@@ -607,7 +610,7 @@ export class CutsceneDirector {
   private requestDialogue(cue: DialogueCue): void {
     this.pendingCue = cue;
     this.awaitingAudioStart = true;
-    this.awaitingAudioTimer = 2.2;
+    this.awaitingAudioTimer = 4.5;
     this.activeAudioPlaying = false;
     this.postAudioPauseTimer = 0;
 

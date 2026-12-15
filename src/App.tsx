@@ -9,7 +9,9 @@ import {
   Code2,
   Gamepad2,
   Globe,
+  Maximize,
   Maximize2,
+  Minimize,
   Minimize2,
   Monitor,
   Pause,
@@ -71,6 +73,8 @@ const COPY = {
     boardPaneBtn: 'الترتيب المباشر',
     codePaneBtn: 'كود C++',
     crtBtn: 'CRT',
+    fullscreenBtn: 'فول سكرين',
+    exitFullscreenBtn: 'خروج',
     registerPlayerBtn: 'تسجيل لاعب',
     gamePaneLabel: 'لعبة HTML5 ثنائية الأبعاد',
     titleName: 'The Final Boss to Heaven',
@@ -152,6 +156,11 @@ const COPY = {
     lastDanceLog: 'الرقصة الأخيرة! التنين يطلق كامل طاقته الـ 20!',
     pauseAria: 'إيقاف مؤقت',
     muteAria: 'كتم أو تشغيل الصوت',
+    dragonSlainName: 'سقط التنين',
+    dungeonWalkEastTag: 'اعبر الجسر شرقاً →',
+    dungeonDepthsTag: 'الأعماق السفلية',
+    shrinePrompt: 'اضغط E للاستراحة عند الموقد القديم',
+    viewSummaryBtn: 'ملخص النصر',
   },
   en: {
     dir: 'ltr' as const,
@@ -162,6 +171,8 @@ const COPY = {
     boardPaneBtn: 'Live Board',
     codePaneBtn: 'C++ Code',
     crtBtn: 'CRT',
+    fullscreenBtn: 'Fullscreen',
+    exitFullscreenBtn: 'Exit',
     registerPlayerBtn: 'Register Name',
     gamePaneLabel: 'HTML5 2D Pixel Game',
     titleName: 'The Final Boss to Heaven',
@@ -243,6 +254,11 @@ const COPY = {
     lastDanceLog: 'THE LAST DANCE! All 20 Apex Wyvern moves unleashed!',
     pauseAria: 'Pause game',
     muteAria: 'Toggle sound',
+    dragonSlainName: 'Dragon Slain',
+    dungeonWalkEastTag: 'Cross East Bridge →',
+    dungeonDepthsTag: 'Subterranean Depths',
+    shrinePrompt: 'Press E to Rest at the Ancient Brazier',
+    viewSummaryBtn: 'Victory Summary',
   },
 };
 
@@ -332,13 +348,16 @@ function formatCombatEvent(event: CombatEvent, t: typeof COPY.ar | typeof COPY.e
 }
 
 export default function App() {
+  const fullscreenRootRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const gameStageRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<PixelBattleEngine | null>(null);
+  const usedNativeFullscreenRef = useRef(false);
 
   const [lang, setLang] = useState<Language>('en');
   const [muted, setMuted] = useState(false);
   const [crtEnabled, setCrtEnabled] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [expandedGame, setExpandedGame] = useState(false);
   const [swapSides, setSwapSides] = useState(false);
   const [sidePanel, setSidePanel] = useState<'leaderboard' | 'code'>('leaderboard');
@@ -424,6 +443,9 @@ export default function App() {
     dragonPhase2: false,
     dragonTransforming: false,
     dragonFurious: false,
+    dragonDefeated: false,
+    inDungeon: false,
+    nearOverlookShrine: false,
     lastDanceCinematic: false,
     lastDanceBannerActive: false,
     lastDanceMode: false,
@@ -578,12 +600,9 @@ export default function App() {
     return onlineMatches;
   }, [activeSession, localMatches, onlineMatches]);
 
-  // Keep latest match-recording handler in a ref so the canvas engine callback never sees stale state
-  const handleBattleEndRef = useRef<(battleSummary: BattleSummary) => void>(() => {});
-  handleBattleEndRef.current = (battleSummary: BattleSummary) => {
-    setSummary(battleSummary);
-    setGameState('GAME_OVER');
-
+  // Keep latest match-recording handler in refs so canvas engine callbacks never see stale state
+  const recordMatchOutcomeRef = useRef<(battleSummary: BattleSummary) => void>(() => {});
+  recordMatchOutcomeRef.current = (battleSummary: BattleSummary) => {
     if (!activeSession || !battleSummary.winner) return;
 
     if (activeSession.mode === 'online' && auth.currentUser) {
@@ -613,12 +632,23 @@ export default function App() {
     }
   };
 
+  const handleBattleEndRef = useRef<(battleSummary: BattleSummary) => void>(() => {});
+  handleBattleEndRef.current = (battleSummary: BattleSummary) => {
+    setSummary(battleSummary);
+    setGameState('GAME_OVER');
+    recordMatchOutcomeRef.current(battleSummary);
+  };
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const engine = new PixelBattleEngine(canvas, {
       onHudUpdate: (snapshot) => {
         setHud(snapshot);
+      },
+      onDragonVictory: (battleSummary) => {
+        setSummary(battleSummary);
+        recordMatchOutcomeRef.current(battleSummary);
       },
       onBattleEnd: (battleSummary) => {
         handleBattleEndRef.current(battleSummary);
@@ -662,7 +692,8 @@ export default function App() {
   useEffect(() => {
     if (gameState !== 'PLAYING') return;
     const isEnding =
-      (hud.dragonHp <= 0 && !hud.dragonTransforming) || hud.warriorHp <= 0;
+      (hud.dragonHp <= 0 && !hud.dragonTransforming) ||
+      hud.warriorHp <= 0;
     if (isEnding) {
       bossMusic.setIntensity('ending');
     } else if (hud.cutsceneActive) {
@@ -936,7 +967,10 @@ export default function App() {
       sound.setMuted(next);
       cutsceneVoice.setMuted(next);
       bossMusic.setMuted(next);
-      if (!next) sound.playUiTick();
+      if (!next) {
+        cutsceneVoice.unlock();
+        sound.playUiTick();
+      }
       return next;
     });
   }, []);
@@ -946,12 +980,76 @@ export default function App() {
     setLang((prev) => (prev === 'ar' ? 'en' : 'ar'));
   }, []);
 
+  const toggleFullscreen = useCallback(() => {
+    sound.playUiTick();
+    setIsFullscreen((prev) => {
+      const next = !prev;
+      const doc = document as Document & {
+        webkitFullscreenElement?: Element | null;
+        webkitExitFullscreen?: () => Promise<void> | void;
+      };
+      const target = fullscreenRootRef.current as (HTMLDivElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      }) | null;
+
+      if (next) {
+        try {
+          if (target?.requestFullscreen) {
+            void Promise.resolve(target.requestFullscreen()).catch(() => {});
+          } else if (target?.webkitRequestFullscreen) {
+            void Promise.resolve(target.webkitRequestFullscreen()).catch(() => {});
+          }
+        } catch {
+          // Fallback in-viewport fullscreen remains active
+        }
+      } else {
+        usedNativeFullscreenRef.current = false;
+        try {
+          if (doc.fullscreenElement && doc.exitFullscreen) {
+            void Promise.resolve(doc.exitFullscreen()).catch(() => {});
+          } else if (doc.webkitFullscreenElement && doc.webkitExitFullscreen) {
+            void Promise.resolve(doc.webkitExitFullscreen()).catch(() => {});
+          }
+        } catch {
+          // Ignore exit errors
+        }
+      }
+
+      window.requestAnimationFrame(() => {
+        gameStageRef.current?.focus({ preventScroll: true });
+      });
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      const activeEl = doc.fullscreenElement || doc.webkitFullscreenElement || null;
+      if (activeEl) {
+        usedNativeFullscreenRef.current = true;
+        setIsFullscreen(true);
+      } else if (usedNativeFullscreenRef.current) {
+        usedNativeFullscreenRef.current = false;
+        setIsFullscreen(false);
+      }
+    };
+
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+      document.removeEventListener('webkitfullscreenchange', onFullscreenChange);
+    };
+  }, []);
+
   const startNewBattle = useCallback(
     (forceReplayIntro = false) => {
       if (!activeSession) {
         setRegModalOpen(true);
         return;
       }
+      cutsceneVoice.unlock();
       sound.playUiTick();
       setDialogueCue(null);
       cutsceneVoice.preloadCutsceneVoices();
@@ -1013,6 +1111,7 @@ export default function App() {
         return;
       }
 
+      cutsceneVoice.unlock();
       const code = e.code;
 
       if (code === 'KeyM') {
@@ -1226,127 +1325,151 @@ export default function App() {
 
   return (
     <div
+      ref={fullscreenRootRef}
       dir={t.dir}
-      className="min-h-screen lg:h-screen w-full flex flex-col lg:overflow-hidden bg-[#0d0b14] text-[#f4efe6] select-none"
+      className={
+        isFullscreen
+          ? 'fixed inset-0 z-40 h-dvh w-screen overflow-hidden flex flex-col bg-[#0d0b14] text-[#f4efe6] select-none'
+          : 'min-h-screen lg:h-screen w-full flex flex-col lg:overflow-hidden bg-[#0d0b14] text-[#f4efe6] select-none'
+      }
     >
-      {/* Top Portal Header */}
-      <header className="min-h-12 px-3 sm:px-4 py-1.5 border-b border-[#2a223b] bg-[#13101d] flex flex-wrap items-center justify-between gap-2 sm:gap-3 shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span className="font-pixel text-xs sm:text-base font-bold tracking-wide text-amber-300 truncate">
-            {t.brand}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end">
-          {/* Active Player Identity Trigger */}
-          <button
-            type="button"
-            onClick={() => {
-              setRegError(null);
-              setRegModalOpen(true);
-            }}
-            className="h-8 px-2.5 border border-[#594b78] bg-[#1e1730] hover:border-amber-400 text-xs font-bold text-[#f4efe6] flex items-center gap-1.5 transition-colors duration-150 cursor-pointer whitespace-nowrap"
-          >
-            {activeSession?.mode === 'online' ? (
-              <Globe className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-            ) : (
-              <UserCheck className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-            )}
-            <span className="max-w-[115px] truncate">
-              {activeSession ? activeSession.playerName : t.registerPlayerBtn}
+      {/* Top Portal Header (hidden in Fullscreen play mode) */}
+      {!isFullscreen && (
+        <header className="min-h-12 px-3 sm:px-4 py-1.5 border-b border-[#2a223b] bg-[#13101d] flex flex-wrap items-center justify-between gap-2 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="font-pixel text-xs sm:text-base font-bold tracking-wide text-amber-300 truncate">
+              {t.brand}
             </span>
-          </button>
+          </div>
 
-          {!expandedGame && (
-            <>
-              <button
-                type="button"
-                onClick={() =>
-                  setSidePanel((prev) => (prev === 'leaderboard' ? 'code' : 'leaderboard'))
-                }
-                className="h-8 px-2.5 border border-[#473d61] bg-[#1d172c] hover:border-amber-400 text-xs font-medium text-[#e8e0f5] flex items-center gap-1.5 transition-colors duration-150 cursor-pointer whitespace-nowrap"
-              >
-                {sidePanel === 'leaderboard' ? (
-                  <>
-                    <Code2 className="w-3.5 h-3.5 text-sky-300" />
-                    <span className="hidden sm:inline">{t.codePaneBtn}</span>
-                  </>
-                ) : (
-                  <>
-                    <Trophy className="w-3.5 h-3.5 text-amber-300" />
-                    <span className="hidden sm:inline">{t.boardPaneBtn}</span>
-                  </>
-                )}
-              </button>
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end">
+            {/* Active Player Identity Trigger */}
+            <button
+              type="button"
+              onClick={() => {
+                setRegError(null);
+                setRegModalOpen(true);
+              }}
+              className="h-8 px-2.5 border border-[#594b78] bg-[#1e1730] hover:border-amber-400 text-xs font-bold text-[#f4efe6] flex items-center gap-1.5 transition-colors duration-150 cursor-pointer whitespace-nowrap"
+            >
+              {activeSession?.mode === 'online' ? (
+                <Globe className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+              ) : (
+                <UserCheck className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              )}
+              <span className="max-w-[115px] truncate">
+                {activeSession ? activeSession.playerName : t.registerPlayerBtn}
+              </span>
+            </button>
 
-              <button
-                type="button"
-                onClick={() => setSwapSides((prev) => !prev)}
-                className="hidden lg:flex h-8 px-2.5 border border-[#473d61] bg-[#1d172c] hover:border-amber-400 text-xs font-medium text-[#e8e0f5] items-center gap-1.5 transition-colors duration-150 cursor-pointer whitespace-nowrap"
-              >
-                <ArrowLeftRight className="w-3.5 h-3.5" />
-                <span>{t.swapBtn}</span>
-              </button>
-            </>
-          )}
+            {!expandedGame && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSidePanel((prev) => (prev === 'leaderboard' ? 'code' : 'leaderboard'))
+                  }
+                  className="h-8 px-2.5 border border-[#473d61] bg-[#1d172c] hover:border-amber-400 text-xs font-medium text-[#e8e0f5] flex items-center gap-1.5 transition-colors duration-150 cursor-pointer whitespace-nowrap"
+                >
+                  {sidePanel === 'leaderboard' ? (
+                    <>
+                      <Code2 className="w-3.5 h-3.5 text-sky-300" />
+                      <span className="hidden sm:inline">{t.codePaneBtn}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Trophy className="w-3.5 h-3.5 text-amber-300" />
+                      <span className="hidden sm:inline">{t.boardPaneBtn}</span>
+                    </>
+                  )}
+                </button>
 
-          <button
-            type="button"
-            onClick={() => setExpandedGame((prev) => !prev)}
-            className="h-8 px-2.5 border border-[#473d61] bg-[#1d172c] hover:border-amber-400 text-xs font-medium text-[#e8e0f5] flex items-center gap-1.5 transition-colors duration-150 cursor-pointer whitespace-nowrap"
-          >
-            {expandedGame ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-            <span className="hidden md:inline">{expandedGame ? t.collapseBtn : t.expandBtn}</span>
-          </button>
+                <button
+                  type="button"
+                  onClick={() => setSwapSides((prev) => !prev)}
+                  className="hidden lg:flex h-8 px-2.5 border border-[#473d61] bg-[#1d172c] hover:border-amber-400 text-xs font-medium text-[#e8e0f5] items-center gap-1.5 transition-colors duration-150 cursor-pointer whitespace-nowrap"
+                >
+                  <ArrowLeftRight className="w-3.5 h-3.5" />
+                  <span>{t.swapBtn}</span>
+                </button>
+              </>
+            )}
 
-          <button
-            type="button"
-            onClick={() => setCrtEnabled((prev) => !prev)}
-            aria-pressed={crtEnabled}
-            title="Toggle retro CRT scanlines"
-            className={`h-8 px-2 border text-[11px] font-mono-num flex items-center gap-1 transition-colors duration-150 cursor-pointer whitespace-nowrap ${
-              crtEnabled
-                ? 'border-amber-400/70 bg-[#261c36] text-amber-200'
-                : 'border-[#473d61] bg-[#1d172c] text-[#9e92b5]'
-            }`}
-          >
-            <Monitor className="w-3 h-3" />
-            <span>{t.crtBtn}</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setExpandedGame((prev) => !prev)}
+              className="h-8 px-2.5 border border-[#473d61] bg-[#1d172c] hover:border-amber-400 text-xs font-medium text-[#e8e0f5] flex items-center gap-1.5 transition-colors duration-150 cursor-pointer whitespace-nowrap"
+            >
+              {expandedGame ? (
+                <Minimize2 className="w-3.5 h-3.5" />
+              ) : (
+                <Maximize2 className="w-3.5 h-3.5" />
+              )}
+              <span className="hidden md:inline">{expandedGame ? t.collapseBtn : t.expandBtn}</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={toggleLang}
-            className="h-8 px-2.5 border border-[#473d61] bg-[#1d172c] hover:border-amber-400 text-xs font-pixel text-[#f4efe6] transition-colors duration-150 cursor-pointer whitespace-nowrap"
-          >
-            {lang === 'ar' ? 'EN' : 'عربي'}
-          </button>
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              className="h-8 px-2.5 border border-amber-400/60 bg-[#241b35] hover:border-amber-300 text-xs font-semibold text-amber-200 flex items-center gap-1.5 transition-colors duration-150 cursor-pointer whitespace-nowrap"
+            >
+              <Maximize className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span className="hidden sm:inline">{t.fullscreenBtn}</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={toggleMute}
-            aria-label={t.muteAria}
-            className="h-8 w-8 flex items-center justify-center border border-[#473d61] bg-[#1d172c] hover:border-amber-400 text-[#f4efe6] transition-colors duration-150 cursor-pointer"
-          >
-            {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-          </button>
-        </div>
-      </header>
+            <button
+              type="button"
+              onClick={() => setCrtEnabled((prev) => !prev)}
+              aria-pressed={crtEnabled}
+              title="Toggle retro CRT scanlines"
+              className={`h-8 px-2 border text-[11px] font-mono-num flex items-center gap-1 transition-colors duration-150 cursor-pointer whitespace-nowrap ${
+                crtEnabled
+                  ? 'border-amber-400/70 bg-[#261c36] text-amber-200'
+                  : 'border-[#473d61] bg-[#1d172c] text-[#9e92b5]'
+              }`}
+            >
+              <Monitor className="w-3 h-3" />
+              <span>{t.crtBtn}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleLang}
+              className="h-8 px-2.5 border border-[#473d61] bg-[#1d172c] hover:border-amber-400 text-xs font-pixel text-[#f4efe6] transition-colors duration-150 cursor-pointer whitespace-nowrap"
+            >
+              {lang === 'ar' ? 'EN' : 'عربي'}
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleMute}
+              aria-label={t.muteAria}
+              className="h-8 w-8 flex items-center justify-center border border-[#473d61] bg-[#1d172c] hover:border-amber-400 text-[#f4efe6] transition-colors duration-150 cursor-pointer"
+            >
+              {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+            </button>
+          </div>
+        </header>
+      )}
 
       {/* Main Responsive Portal Grid */}
       <main
-        className={`flex-1 min-h-0 p-2.5 sm:p-4 grid gap-3 sm:gap-4 items-stretch ${
-          expandedGame
-            ? 'grid-cols-1'
-            : 'grid-cols-1 lg:grid-cols-[minmax(0,1.55fr)_minmax(330px,1fr)]'
+        className={`flex-1 min-h-0 grid items-stretch ${
+          isFullscreen
+            ? 'p-0 gap-0 grid-cols-1'
+            : expandedGame
+              ? 'p-2.5 sm:p-4 gap-3 sm:gap-4 grid-cols-1'
+              : 'p-2.5 sm:p-4 gap-3 sm:gap-4 grid-cols-1 lg:grid-cols-[minmax(0,1.55fr)_minmax(330px,1fr)]'
         }`}
       >
         {/* Interactive HTML5 2D Pixel Game Arena */}
         <section
           aria-label={t.gamePaneLabel}
-          className={`relative min-h-[380px] sm:min-h-[460px] lg:min-h-0 h-full flex flex-col border-2 border-[#352c4a] overflow-hidden bg-[#0d0b14] pixel-frame ${
-            !expandedGame && swapSides ? 'lg:order-2' : 'lg:order-1'
-          }`}
+          className={`relative h-full flex flex-col overflow-hidden bg-[#0d0b14] ${
+            isFullscreen
+              ? 'min-h-0 border-0'
+              : 'min-h-[380px] sm:min-h-[460px] lg:min-h-0 border-2 border-[#352c4a] pixel-frame'
+          } ${!isFullscreen && !expandedGame && swapSides ? 'lg:order-2' : 'lg:order-1'}`}
         >
           {/* Isolated 60Hz Fixed-Timestep Pixel-Art Arena */}
           <div
@@ -1360,6 +1483,7 @@ export default function App() {
               }
             }}
             onPointerDown={(e) => {
+              cutsceneVoice.unlock();
               gameStageRef.current?.focus({ preventScroll: true });
               if (gameState === 'PLAYING' && e.pointerType !== 'touch') {
                 if (e.button === 0) {
@@ -1387,10 +1511,47 @@ export default function App() {
             {/* TITLE SCREEN OVERLAY */}
             {gameState === 'TITLE' && (
               <div className="absolute inset-0 z-20 flex flex-col justify-between p-4 sm:p-6 bg-gradient-to-b from-[#18282e]/84 via-[#1c3238]/32 to-[#18171c]/88">
-                <div className="flex justify-center">
-                  {activeSession && (
-                    <div className="px-3 py-1 border border-[#4f426e] bg-[#141020]/90 text-xs font-mono-num text-amber-200">
-                      {t.playingAsLabel(activeSession.playerName)}
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    {activeSession && (
+                      <div className="px-3 py-1 border border-[#4f426e] bg-[#141020]/90 text-xs font-mono-num text-amber-200">
+                        {t.playingAsLabel(activeSession.playerName)}
+                      </div>
+                    )}
+                  </div>
+
+                  {isFullscreen && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setCrtEnabled((prev) => !prev)}
+                        aria-pressed={crtEnabled}
+                        className={`h-8 px-2 border text-[11px] font-mono-num flex items-center gap-1 transition-colors duration-150 cursor-pointer whitespace-nowrap ${
+                          crtEnabled
+                            ? 'border-amber-400/70 bg-[#261c36]/90 text-amber-200'
+                            : 'border-[#473d61] bg-[#141020]/90 text-[#9e92b5]'
+                        }`}
+                      >
+                        <Monitor className="w-3 h-3" />
+                        <span>{t.crtBtn}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={toggleLang}
+                        className="h-8 px-2.5 border border-[#473d61] bg-[#141020]/90 hover:border-amber-400 text-xs font-pixel text-[#f4efe6] transition-colors duration-150 cursor-pointer whitespace-nowrap"
+                      >
+                        {lang === 'ar' ? 'EN' : 'عربي'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={toggleMute}
+                        aria-label={t.muteAria}
+                        className="h-8 w-8 flex items-center justify-center border border-[#473d61] bg-[#141020]/90 hover:border-amber-400 text-[#f4efe6] transition-colors duration-150 cursor-pointer"
+                      >
+                        {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                      </button>
                     </div>
                   )}
                 </div>
@@ -1404,13 +1565,27 @@ export default function App() {
                     {t.titleName}
                   </h1>
 
-                  <button
-                    type="button"
-                    onClick={() => startNewBattle(false)}
-                    className="mt-6 h-11 px-7 border-2 border-amber-300 bg-[#d9483b] hover:bg-[#eb594b] active:translate-y-0.5 text-white font-bold text-sm sm:text-base tracking-wide pixel-frame transition-transform duration-150 cursor-pointer whitespace-nowrap"
-                  >
-                    {t.startBtn}
-                  </button>
+                  <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => startNewBattle(false)}
+                      className="h-11 px-7 border-2 border-amber-300 bg-[#d9483b] hover:bg-[#eb594b] active:translate-y-0.5 text-white font-bold text-sm sm:text-base tracking-wide pixel-frame transition-transform duration-150 cursor-pointer whitespace-nowrap"
+                    >
+                      {t.startBtn}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={toggleFullscreen}
+                      className="h-11 px-4 border border-amber-400/70 bg-[#1a1426]/90 hover:border-amber-300 text-amber-200 font-semibold text-xs sm:text-sm flex items-center gap-1.5 transition-colors duration-150 cursor-pointer whitespace-nowrap"
+                    >
+                      {isFullscreen ? (
+                        <Minimize className="w-4 h-4 text-amber-300 shrink-0" />
+                      ) : (
+                        <Maximize className="w-4 h-4 text-amber-300 shrink-0" />
+                      )}
+                      <span>{isFullscreen ? t.exitFullscreenBtn : t.fullscreenBtn}</span>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="flex flex-col items-center gap-1.5">
@@ -1590,101 +1765,175 @@ export default function App() {
                     )}
                   </div>
 
-                  {/* Center Pause & Compact Log */}
+                  {/* Center Pause, Quick In-Game Options & Compact Log */}
                   <div className="flex flex-col items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        sound.playUiTick();
-                        setGameState((prev) => (prev === 'PLAYING' ? 'PAUSED' : 'PLAYING'));
-                      }}
-                      aria-label={t.pauseAria}
-                      className="h-8 w-8 pointer-events-auto flex items-center justify-center border-2 border-[#473d61] bg-[#161124]/92 hover:border-amber-400 text-[#f4efe6] transition-colors duration-150 cursor-pointer"
-                    >
-                      <Pause className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-1 pointer-events-auto">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          sound.playUiTick();
+                          setGameState((prev) => (prev === 'PLAYING' ? 'PAUSED' : 'PLAYING'));
+                        }}
+                        aria-label={t.pauseAria}
+                        className="h-8 w-8 flex items-center justify-center border-2 border-[#473d61] bg-[#161124]/92 hover:border-amber-400 text-[#f4efe6] transition-colors duration-150 cursor-pointer"
+                      >
+                        <Pause className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={toggleMute}
+                        aria-label={t.muteAria}
+                        className="h-8 w-8 flex items-center justify-center border-2 border-[#473d61] bg-[#161124]/92 hover:border-amber-400 text-[#f4efe6] transition-colors duration-150 cursor-pointer"
+                      >
+                        {muted ? (
+                          <VolumeX className="w-3.5 h-3.5" />
+                        ) : (
+                          <Volume2 className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                      {isFullscreen && (
+                        <button
+                          type="button"
+                          onClick={toggleLang}
+                          className="h-8 px-2 border-2 border-[#473d61] bg-[#161124]/92 hover:border-amber-400 text-[10px] font-pixel text-[#f4efe6] transition-colors duration-150 cursor-pointer whitespace-nowrap"
+                        >
+                          {lang === 'ar' ? 'EN' : 'عربي'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={toggleFullscreen}
+                        aria-label={isFullscreen ? t.exitFullscreenBtn : t.fullscreenBtn}
+                        className="h-8 w-8 flex items-center justify-center border-2 border-[#473d61] bg-[#161124]/92 hover:border-amber-400 text-amber-200 transition-colors duration-150 cursor-pointer"
+                      >
+                        {isFullscreen ? (
+                          <Minimize className="w-3.5 h-3.5" />
+                        ) : (
+                          <Maximize className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
                     <div className="hidden xl:block bg-[#130f1f]/90 border border-[#473d61] px-2.5 py-0.5 text-center text-[11px] text-[#e8dff2] max-w-[240px] truncate">
                       {battleLog}
                     </div>
                   </div>
 
-                  {/* Armored Wyvern Boss HP */}
-                  <div
-                    className={`bg-[#161124]/92 border-2 px-2.5 py-1.5 pixel-frame max-w-[245px] justify-self-end w-full ${
-                      hud.dragonTransforming
-                        ? 'border-amber-400'
-                        : hud.lastDanceMode
-                          ? 'border-amber-300 shadow-[0_0_10px_rgba(239,68,68,0.5)]'
-                          : hud.dragonFurious
-                            ? 'border-red-500'
-                            : hud.dragonPhase2
-                              ? 'border-[#ea580c]'
-                              : 'border-[#473d61]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span
-                        className={`text-[10px] font-mono-num whitespace-nowrap ${
-                          hud.dragonTransforming
-                            ? 'text-amber-300 font-bold animate-pulse'
-                            : hud.dragonStunned
-                              ? 'text-amber-300 font-bold'
-                              : hud.lastDanceMode
-                                ? 'text-amber-300 font-bold animate-pulse'
-                                : hud.dragonFurious
-                                  ? 'text-red-400 font-bold animate-pulse'
-                                  : hud.dragonPhase2
-                                    ? 'text-orange-300 font-bold'
-                                    : 'text-purple-300'
-                        }`}
-                      >
-                        {hud.dragonTransforming
-                          ? t.fakeoutTag
-                          : hud.dragonStunned
-                            ? t.stunnedTag
-                            : hud.lastDanceMode
-                              ? `${t.lastDanceTag} (${BATTLE_CONFIG.dragonLastDanceDmg})`
-                              : hud.dragonFurious
-                                ? t.furiousTag
-                                : hud.dragonPhase2
-                                  ? `${t.phase2Tag} (${BATTLE_CONFIG.dragonPhase2Dmg})`
-                                  : `${t.dmgLabel}: ${BATTLE_CONFIG.dragonDmg}`}
-                      </span>
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="font-bold text-xs text-[#f4efe6] truncate">
-                          {t.dragonName}
+                  {/* Armored Wyvern Boss HP / Post-Boss Subterranean Exploration Indicator */}
+                  {hud.dragonDefeated ? (
+                    <div className="bg-[#0e1b24]/92 border-2 border-teal-500/60 px-2.5 py-1.5 pixel-frame max-w-[245px] justify-self-end w-full pointer-events-auto">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-teal-200 truncate">
+                          {hud.inDungeon ? t.dungeonDepthsTag : t.dungeonWalkEastTag}
                         </span>
-                        <DragonPixelIcon phase2={hud.dragonPhase2 || hud.dragonTransforming} />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            sound.playUiTick();
+                            engineRef.current?.completeExploration();
+                          }}
+                          className="h-6 px-2 border border-amber-400/70 bg-[#231932] hover:border-amber-300 text-[10px] font-bold text-amber-200 cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          {t.viewSummaryBtn}
+                        </button>
+                      </div>
+                      <div className="mt-1 text-[10px] font-mono-num text-[#a8c5cf] truncate">
+                        {t.dragonSlainName}
                       </div>
                     </div>
+                  ) : (
+                    <div
+                      className={`bg-[#161124]/92 border-2 px-2.5 py-1.5 pixel-frame max-w-[245px] justify-self-end w-full ${
+                        hud.dragonTransforming
+                          ? 'border-amber-400'
+                          : hud.lastDanceMode
+                            ? 'border-amber-300 shadow-[0_0_10px_rgba(239,68,68,0.5)]'
+                            : hud.dragonFurious
+                              ? 'border-red-500'
+                              : hud.dragonPhase2
+                                ? 'border-[#ea580c]'
+                                : 'border-[#473d61]'
+                      }`}
+                    >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span
+                            className={`text-[10px] font-mono-num whitespace-nowrap ${
+                              hud.dragonTransforming
+                                ? 'text-amber-300 font-bold animate-pulse'
+                                : hud.dragonStunned
+                                  ? 'text-amber-300 font-bold'
+                                  : hud.lastDanceMode
+                                    ? 'text-amber-300 font-bold animate-pulse'
+                                    : hud.dragonFurious
+                                      ? 'text-red-400 font-bold animate-pulse'
+                                      : hud.dragonPhase2
+                                        ? 'text-orange-300 font-bold'
+                                        : 'text-purple-300'
+                            }`}
+                          >
+                            {hud.dragonTransforming
+                              ? t.fakeoutTag
+                              : hud.dragonStunned
+                                ? t.stunnedTag
+                                : hud.lastDanceMode
+                                  ? `${t.lastDanceTag} (${BATTLE_CONFIG.dragonLastDanceDmg})`
+                                  : hud.dragonFurious
+                                    ? t.furiousTag
+                                    : hud.dragonPhase2
+                                      ? `${t.phase2Tag} (${BATTLE_CONFIG.dragonPhase2Dmg})`
+                                      : `${t.dmgLabel}: ${BATTLE_CONFIG.dragonDmg}`}
+                          </span>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-bold text-xs text-[#f4efe6] truncate">
+                              {t.dragonName}
+                            </span>
+                            <DragonPixelIcon phase2={hud.dragonPhase2 || hud.dragonTransforming} />
+                          </div>
+                        </div>
 
-                    <div className="mt-1 h-3 w-full bg-[#0c0914] border border-[#3a3152] p-0.5">
-                      <div
-                        className={`h-full transition-all duration-100 ml-auto ${
-                          hud.dragonTransforming
-                            ? 'bg-gradient-to-r from-amber-300 via-orange-500 to-red-500'
-                            : hud.dragonStunned
-                              ? 'bg-amber-400'
-                              : hud.lastDanceMode
-                                ? 'bg-gradient-to-r from-yellow-300 via-red-600 to-rose-700'
-                                : hud.dragonFurious
-                                  ? 'bg-gradient-to-r from-red-600 via-orange-500 to-amber-300'
-                                  : hud.dragonPhase2
-                                    ? 'bg-[#ea580c]'
-                                    : 'bg-[#7c3aed]'
-                        }`}
-                        style={{ width: `${dragonBarPct}%` }}
-                      />
-                    </div>
+                        <div className="mt-1 h-3 w-full bg-[#0c0914] border border-[#3a3152] p-0.5">
+                          <div
+                            className={`h-full transition-all duration-100 ml-auto ${
+                              hud.dragonTransforming
+                                ? 'bg-gradient-to-r from-amber-300 via-orange-500 to-red-500'
+                                : hud.dragonStunned
+                                  ? 'bg-amber-400'
+                                  : hud.lastDanceMode
+                                    ? 'bg-gradient-to-r from-yellow-300 via-red-600 to-rose-700'
+                                    : hud.dragonFurious
+                                      ? 'bg-gradient-to-r from-red-600 via-orange-500 to-amber-300'
+                                      : hud.dragonPhase2
+                                        ? 'bg-[#ea580c]'
+                                        : 'bg-[#7c3aed]'
+                            }`}
+                            style={{ width: `${dragonBarPct}%` }}
+                          />
+                        </div>
 
-                    <div className="mt-0.5 flex items-center justify-between text-[11px] font-mono-num">
-                      <span className="text-[#9e92b5]">/ {hud.dragonMaxHp}</span>
-                      <span className="text-[#e5dcf0]">
-                        {t.hpLabel}: {hud.dragonHp}
-                      </span>
-                    </div>
-                  </div>
+                        <div className="mt-0.5 flex items-center justify-between text-[11px] font-mono-num">
+                          <span className="text-[#9e92b5]">/ {hud.dragonMaxHp}</span>
+                          <span className="text-[#e5dcf0]">
+                            {t.hpLabel}: {hud.dragonHp}
+                          </span>
+                        </div>
+                      </div>
+                  )}
                 </div>
+
+                {/* Ancient Brazier Prompt at Eastern Dungeon Overlook */}
+                {gameState === 'PLAYING' && hud.nearOverlookShrine && (
+                  <div className="self-center pointer-events-auto">
+                    <button
+                      type="button"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        engineRef.current?.triggerInteract();
+                      }}
+                      className="px-3.5 py-1.5 border-2 border-teal-300/80 bg-[#0d1c24]/92 hover:border-amber-300 text-teal-100 text-xs font-bold pixel-frame cursor-pointer whitespace-nowrap"
+                    >
+                      {t.shrinePrompt}
+                    </button>
+                  </div>
+                )}
 
                 {/* Bottom Direct-Control Pads */}
                 {isTouchLayout ? (
@@ -1945,6 +2194,20 @@ export default function App() {
                       {t.replayIntroBtn}
                     </button>
 
+                    {hud.dragonDefeated && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          sound.playUiTick();
+                          setGameState('PLAYING');
+                          engineRef.current?.completeExploration();
+                        }}
+                        className="h-10 px-4 border-2 border-teal-400/75 bg-[#0e242e] hover:border-amber-300 text-teal-100 font-bold text-sm transition-colors duration-150 cursor-pointer whitespace-nowrap"
+                      >
+                        {t.viewSummaryBtn}
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={returnToTitle}
@@ -1952,6 +2215,52 @@ export default function App() {
                     >
                       {t.titleMenuBtn}
                     </button>
+
+                    <div className="pt-2 border-t border-[#2f2744] flex items-center justify-center gap-1.5 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={toggleMute}
+                        aria-label={t.muteAria}
+                        className="h-8 px-2.5 border border-[#473d61] bg-[#1d172c] hover:border-amber-400 text-xs text-[#f4efe6] flex items-center gap-1 cursor-pointer"
+                      >
+                        {muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setCrtEnabled((prev) => !prev)}
+                        aria-pressed={crtEnabled}
+                        className={`h-8 px-2 border text-[11px] font-mono-num flex items-center gap-1 cursor-pointer ${
+                          crtEnabled
+                            ? 'border-amber-400/70 bg-[#261c36] text-amber-200'
+                            : 'border-[#473d61] bg-[#1d172c] text-[#9e92b5]'
+                        }`}
+                      >
+                        <Monitor className="w-3 h-3" />
+                        <span>{t.crtBtn}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={toggleLang}
+                        className="h-8 px-2.5 border border-[#473d61] bg-[#1d172c] hover:border-amber-400 text-xs font-pixel text-[#f4efe6] cursor-pointer"
+                      >
+                        {lang === 'ar' ? 'EN' : 'عربي'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={toggleFullscreen}
+                        className="h-8 px-2.5 border border-amber-400/60 bg-[#241b35] hover:border-amber-300 text-xs font-medium text-amber-200 flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      >
+                        {isFullscreen ? (
+                          <Minimize className="w-3.5 h-3.5" />
+                        ) : (
+                          <Maximize className="w-3.5 h-3.5" />
+                        )}
+                        <span>{isFullscreen ? t.exitFullscreenBtn : t.fullscreenBtn}</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -2050,7 +2359,7 @@ export default function App() {
         </section>
 
         {/* Live Leaderboard & Battle Feed OR C++ Source Panel */}
-        {!expandedGame && (
+        {!isFullscreen && !expandedGame && (
           <div
             className={`min-h-[380px] lg:min-h-0 h-full ${
               swapSides ? 'lg:order-1' : 'lg:order-2'

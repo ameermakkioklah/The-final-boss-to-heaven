@@ -91,6 +91,18 @@ function buildPrompt(params: {
   };
 }
 
+let cachedTtsAi: GoogleGenAI | null = null;
+function getTtsClient(apiKey: string): GoogleGenAI {
+  if (!cachedTtsAi) {
+    cachedTtsAi = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+  }
+  return cachedTtsAi;
+}
+
 export async function POST(request: Request): Promise<Response> {
   try {
     const apiKey = process.env.GEMINI_API_KEY;
@@ -122,10 +134,7 @@ export async function POST(request: Request): Promise<Response> {
     const isBanter = Boolean(body.isBanter);
     const spec = buildPrompt({ cueId, speaker, text: text.trim(), isBanter });
 
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-    });
+    const ai = getTtsClient(apiKey);
 
     const synthesize = async (model: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts') => {
       const resp = await ai.models.generateContent({

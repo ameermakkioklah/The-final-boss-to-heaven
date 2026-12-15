@@ -1,6 +1,5 @@
 import {
   CORE_CUTSCENE_VOICE_CUES,
-  loadCutsceneFlags,
   type CutsceneSfxHook,
   type DialogueCue,
 } from './cutscene';
@@ -33,6 +32,8 @@ export class CutsceneVoiceController {
   private rawCache = new Map<string, ArrayBuffer>();
   private inFlightFetches = new Map<string, Promise<FetchResult>>();
   private activeSource: AudioBufferSourceNode | null = null;
+  private activeHtmlAudio: HTMLAudioElement | null = null;
+  private activeBlobUrl: string | null = null;
   private activeCueNonce = 0;
   private preloaded = false;
   private voiceApiDisabled = false;
@@ -58,13 +59,35 @@ export class CutsceneVoiceController {
     }
   }
 
+  /** Must be called synchronously inside a user gesture (click/tap/keydown) to unlock Web Audio. */
+  public unlock(): void {
+    const ctx = this.ensureAudioContext();
+    if (!ctx) return;
+    try {
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {});
+      }
+      const silent = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = silent;
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch {
+      // Ignore unlock failures on restricted browsers
+    }
+  }
+
+  private getCanonicalCueId(cue: DialogueCue): string {
+    // Strip trailing Date.now() timestamp (10+ digits) from banter IDs while keeping _1/_2/_3
+    return cue.id.replace(/_\d{10,}$/, '').replace(/[^a-zA-Z0-9_-]/g, '');
+  }
+
   private getCacheKey(cue: DialogueCue): string {
-    return `${cue.speaker}:${cue.id}:${cue.text}`;
+    return `${cue.speaker}:${this.getCanonicalCueId(cue)}:${cue.text}`;
   }
 
   private getStaticVoiceUrl(cue: DialogueCue): string {
-    const cleanId = cue.id.replace(/_\d+$/, '').replace(/[^a-zA-Z0-9_-]/g, '');
-    return `/voices/${cleanId}.wav`;
+    return `/voices/${this.getCanonicalCueId(cue)}.wav`;
   }
 
   public getLastVoiceError(): string | null {
@@ -90,18 +113,48 @@ export class CutsceneVoiceController {
       }
       this.activeSource = null;
     }
+    if (this.activeHtmlAudio) {
+      try {
+        this.activeHtmlAudio.onended = null;
+        this.activeHtmlAudio.onerror = null;
+        this.activeHtmlAudio.pause();
+        this.activeHtmlAudio.src = '';
+      } catch {
+        // Ignore cleanup errors
+      }
+      this.activeHtmlAudio = null;
+    }
+    if (this.activeBlobUrl) {
+      try {
+        URL.revokeObjectURL(this.activeBlobUrl);
+      } catch {
+        // Ignore URL cleanup errors
+      }
+      this.activeBlobUrl = null;
+    }
   }
 
   public preloadCutsceneVoices(): void {
     if (this.preloaded || typeof window === 'undefined') return;
     this.preloaded = true;
 
-    // Warm static baked WAV assets first (zero API quota usage)
-    const flags = loadCutsceneFlags();
-    if (!flags.hasSeenIntroCutscene) {
-      const introCues = CORE_CUTSCENE_VOICE_CUES.slice(0, 4);
-      void Promise.allSettled(introCues.map((cue) => this.tryLoadStaticWav(cue)));
-    }
+    // Warm all 7 core cutscene WAVs so intro, recovery, victory & defeat have zero startup gap
+    void Promise.allSettled(
+      CORE_CUTSCENE_VOICE_CUES.map(async (cue) => {
+        const raw = await this.tryLoadStaticWav(cue);
+        if (raw && this.audioCtx && this.audioCtx.state === 'running') {
+          const key = this.getCacheKey(cue);
+          if (!this.bufferCache.has(key)) {
+            try {
+              const decoded = await this.audioCtx.decodeAudioData(raw.slice(0));
+              this.bufferCache.set(key, decoded);
+            } catch {
+              // Will decode lazily on playback
+            }
+          }
+        }
+      }),
+    );
   }
 
   private async tryLoadStaticWav(cue: DialogueCue): Promise<ArrayBuffer | null> {
@@ -111,7 +164,7 @@ export class CutsceneVoiceController {
 
     try {
       const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const timer = ctrl ? globalThis.setTimeout(() => ctrl.abort(), 1600) : null;
+      const timer = ctrl ? globalThis.setTimeout(() => ctrl.abort(), 3500) : null;
       let resp: Response;
       try {
         resp = await fetch(this.getStaticVoiceUrl(cue), ctrl ? { signal: ctrl.signal } : undefined);
@@ -132,7 +185,7 @@ export class CutsceneVoiceController {
         header[0] !== 0x52 || // R
         header[1] !== 0x49 || // I
         header[2] !== 0x46 || // F
-        header[3] !== 0x46    // F
+        header[3] !== 0x46 // F
       ) {
         return null;
       }
@@ -200,27 +253,29 @@ export class CutsceneVoiceController {
 
   private async fetchAndDecodeCue(
     cue: DialogueCue,
-  ): Promise<{ buffer: AudioBuffer | null; error?: string }> {
+  ): Promise<{ buffer: AudioBuffer | null; raw: ArrayBuffer | null; error?: string }> {
     const key = this.getCacheKey(cue);
     const cachedBuf = this.bufferCache.get(key);
-    if (cachedBuf) return { buffer: cachedBuf };
+    if (cachedBuf) {
+      return { buffer: cachedBuf, raw: this.rawCache.get(key) ?? null };
+    }
 
     const result = await this.fetchOrGetRawWav(cue);
     if (!result.buffer) {
-      return { buffer: null, error: result.error };
+      return { buffer: null, raw: null, error: result.error };
     }
 
     const ctx = this.ensureAudioContext();
     if (!ctx) {
-      return { buffer: null, error: 'Web Audio API unavailable.' };
+      return { buffer: null, raw: result.buffer, error: 'Web Audio API unavailable.' };
     }
 
     try {
       const decoded = await ctx.decodeAudioData(result.buffer.slice(0));
       this.bufferCache.set(key, decoded);
-      return { buffer: decoded };
+      return { buffer: decoded, raw: result.buffer };
     } catch {
-      return { buffer: null, error: 'Failed to decode voice WAV.' };
+      return { buffer: null, raw: result.buffer, error: 'Failed to decode voice WAV.' };
     }
   }
 
@@ -234,7 +289,7 @@ export class CutsceneVoiceController {
 
     const promise = (async (): Promise<FetchResult> => {
       try {
-        // 1. Always check static baked /voices/*.wav first (works on static hosts & burns 0 quota)
+        // 1. Always check static baked /voices/*.wav first (zero latency & zero API quota usage)
         const staticBuf = await this.tryLoadStaticWav(cue);
         if (staticBuf) {
           return { buffer: staticBuf };
@@ -244,16 +299,16 @@ export class CutsceneVoiceController {
           return { buffer: null, error: this.lastVoiceError || 'Voice API unavailable on this host.' };
         }
 
-        // 2. Otherwise synthesize dynamically via /api/voice backend (short timeout so cutscenes never stall)
+        // 2. Otherwise synthesize dynamically via /api/voice backend (allow full TTS latency)
         const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const timeoutId = ctrl ? globalThis.setTimeout(() => ctrl.abort(), 1800) : null;
+        const timeoutId = ctrl ? globalThis.setTimeout(() => ctrl.abort(), 10000) : null;
         let resp: Response;
         try {
           resp = await fetch('/api/voice', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              cueId: cue.id,
+              cueId: this.getCanonicalCueId(cue),
               speaker: cue.speaker,
               text: cue.text,
               delivery: cue.delivery,
@@ -273,7 +328,7 @@ export class CutsceneVoiceController {
             // Non-JSON response (e.g. static host 404 HTML page)
           }
 
-          if (resp.status === 404 || resp.status === 503 || resp.status >= 500) {
+          if (resp.status === 404 || resp.status === 503) {
             this.voiceApiDisabled = true;
             this.lastVoiceError = errMsg;
           } else if (resp.status === 429) {
@@ -311,25 +366,36 @@ export class CutsceneVoiceController {
   ): Promise<void> {
     const ctx = this.ensureAudioContext();
     if (ctx && ctx.state === 'suspended') {
-      try {
-        await ctx.resume();
-      } catch {
-        // Ignore resume rejection
-      }
+      // Never await ctx.resume() indefinitely — some browsers hold the promise pending until next gesture
+      await Promise.race([
+        ctx.resume().catch(() => {}),
+        new Promise<void>((resolve) => globalThis.setTimeout(resolve, 90)),
+      ]);
+      if (this.muted || nonce !== this.activeCueNonce) return;
     }
 
-    if (ctx) {
-      const { buffer, error } = await this.fetchAndDecodeCue(cue);
-      if (this.muted || nonce !== this.activeCueNonce) return;
+    const { buffer, raw, error } = await this.fetchAndDecodeCue(cue);
+    if (this.muted || nonce !== this.activeCueNonce) return;
 
-      if (buffer) {
+    if (ctx && buffer) {
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {});
+      }
+      if (ctx.state === 'running') {
         this.playProcessedAudioBuffer(ctx, buffer, cue, nonce, callbacks);
         return;
       }
-      if (error && !this.reportedErrorOnce) {
-        this.reportedErrorOnce = true;
-        callbacks?.onError?.(error);
-      }
+    }
+
+    // Fallback: HTMLAudioElement playback if AudioContext remained suspended or failed to decode
+    if (raw) {
+      const startedHtml = await this.playRawViaHtmlAudio(raw, cue, nonce, callbacks);
+      if (startedHtml || nonce !== this.activeCueNonce) return;
+    }
+
+    if (error && !this.reportedErrorOnce) {
+      this.reportedErrorOnce = true;
+      callbacks?.onError?.(error);
     }
 
     if (nonce === this.activeCueNonce) {
@@ -339,6 +405,65 @@ export class CutsceneVoiceController {
           callbacks?.onEnded?.(cue.id);
         }
       }, Math.round(cue.durationSec * 1000));
+    }
+  }
+
+  private async playRawViaHtmlAudio(
+    raw: ArrayBuffer,
+    cue: DialogueCue,
+    nonce: number,
+    callbacks?: VoicePlaybackCallbacks,
+  ): Promise<boolean> {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return false;
+    try {
+      const blob = new Blob([raw], { type: 'audio/wav' });
+      const blobUrl = URL.createObjectURL(blob);
+      const el = new Audio(blobUrl);
+      el.volume = cue.speaker === 'warrior' ? 0.96 : cue.isBanter ? 0.78 : 0.95;
+
+      let finished = false;
+      const cleanup = () => {
+        if (this.activeHtmlAudio === el) {
+          this.activeHtmlAudio = null;
+        }
+        if (this.activeBlobUrl === blobUrl) {
+          URL.revokeObjectURL(blobUrl);
+          this.activeBlobUrl = null;
+        }
+      };
+
+      el.onended = () => {
+        if (finished) return;
+        finished = true;
+        cleanup();
+        if (nonce === this.activeCueNonce) {
+          callbacks?.onEnded?.(cue.id);
+        }
+      };
+      el.onerror = () => {
+        if (finished) return;
+        finished = true;
+        cleanup();
+        if (nonce === this.activeCueNonce) {
+          callbacks?.onEnded?.(cue.id);
+        }
+      };
+
+      this.activeHtmlAudio = el;
+      this.activeBlobUrl = blobUrl;
+
+      await el.play();
+      if (this.muted || nonce !== this.activeCueNonce) {
+        cleanup();
+        return true;
+      }
+
+      const dur =
+        Number.isFinite(el.duration) && el.duration > 0.2 ? el.duration : cue.durationSec;
+      callbacks?.onStarted?.(cue.id, dur);
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -355,7 +480,7 @@ export class CutsceneVoiceController {
 
       const masterGain = ctx.createGain();
       if (cue.speaker === 'warrior') {
-        masterGain.gain.value = cue.delivery === 'tremble' ? 0.74 : 0.96;
+        masterGain.gain.value = cue.delivery === 'tremble' ? 0.78 : 0.96;
 
         const lowGrit = ctx.createBiquadFilter();
         lowGrit.type = 'lowshelf';
@@ -372,7 +497,7 @@ export class CutsceneVoiceController {
         breathClarity.connect(masterGain);
         masterGain.connect(ctx.destination);
       } else {
-        masterGain.gain.value = cue.isBanter ? 0.76 : 0.95;
+        masterGain.gain.value = cue.isBanter ? 0.78 : 0.95;
 
         const bassBoost = ctx.createBiquadFilter();
         bassBoost.type = 'lowshelf';

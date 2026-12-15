@@ -4,7 +4,7 @@ import {
   type DialogueCue,
   lerp,
 } from './cutscene';
-import { sound } from './sound';
+import { sound, type DragonHitSource } from './sound';
 import {
   drawDragonArticulated,
   type DragonPoseKind,
@@ -25,13 +25,35 @@ import {
   type WeaponType,
 } from './types';
 import { cutsceneVoice } from './voice';
+import {
+  ARENA_HEIGHT,
+  ARENA_SEAL_BLOCK,
+  ARENA_WIDTH,
+  DUNGEON_CLIMBABLES,
+  DUNGEON_ELEVATORS,
+  DUNGEON_PLATFORMS,
+  DUNGEON_SOLID_BLOCKS,
+  DUNGEON_TOXIC_POOLS,
+  DUNGEON_WORLD_HEIGHT,
+  DUNGEON_WORLD_WIDTH,
+  type SolidBlock,
+} from './dungeonMap';
+import {
+  drawDungeonParallaxBackdrop,
+  drawDungeonSmolderingArena,
+  drawDungeonWorld,
+  getBridgeSagAt,
+  getDungeonDepthFactor,
+  renderDungeonEmissives,
+  type ActiveElevatorState,
+} from './dungeonRenderer';
 
 // ~33% zoomed-out wide FOV (480x270 16:9 native pixel buffer)
 export const VIEW_WIDTH = 480;
 export const VIEW_HEIGHT = 270;
-export const WORLD_WIDTH = 720;
-export const WORLD_HEIGHT = 340;
-const BASE_GROUND_Y = 278;
+export const WORLD_WIDTH = DUNGEON_WORLD_WIDTH;
+export const WORLD_HEIGHT = DUNGEON_WORLD_HEIGHT;
+const BASE_GROUND_Y = 292;
 const FIXED_DT = 1 / 60;
 const WARRIOR_FEET_OFFSET = 24;
 const WYVERN_W = 80;
@@ -45,22 +67,41 @@ interface Platform {
 }
 
 const PLATFORMS: Platform[] = [
-  { x: 16, y: 274, w: 184, oneWay: false }, // Left stepped terrace
-  { x: 200, y: 278, w: 300, oneWay: false }, // Center shallow dip terrace
-  { x: 500, y: 272, w: 204, oneWay: false }, // Right stepped terrace above cave arch
-  { x: 76, y: 226, w: 128, oneWay: true }, // Left elevated stone ledge
-  { x: 284, y: 188, w: 152, oneWay: true }, // Center middle ruins ledge (mossy boulder)
-  { x: 516, y: 222, w: 128, oneWay: true }, // Right elevated stone ledge
+  { x: 16, y: 282, w: 224, oneWay: false },
+  { x: 240, y: 288, w: 260, oneWay: false },
+  { x: 500, y: 292, w: 360, oneWay: false },
+  { x: 860, y: 286, w: 250, oneWay: false },
+  { x: 1110, y: 278, w: 250, oneWay: false },
+  { x: 88, y: 234, w: 136, oneWay: true },
+  { x: 290, y: 192, w: 152, oneWay: true },
+  { x: 492, y: 232, w: 124, oneWay: true },
+  { x: 604, y: 162, w: 156, oneWay: true },
+  { x: 744, y: 232, w: 124, oneWay: true },
+  { x: 916, y: 190, w: 152, oneWay: true },
+  { x: 1136, y: 228, w: 136, oneWay: true },
 ];
 
+function getBaseFloorYAt(x: number): number {
+  if (x < 240) return 282;
+  if (x < 500) return 288;
+  if (x < 860) return 292;
+  if (x < 1110) return 286;
+  return 278;
+}
+
 const DROP_SPOTS: { x: number; y: number }[] = [
-  { x: 136, y: 226 },
-  { x: 360, y: 188 },
-  { x: 576, y: 222 },
-  { x: 250, y: 278 },
-  { x: 430, y: 278 },
-  { x: 122, y: 274 },
-  { x: 560, y: 272 },
+  { x: 156, y: 234 },
+  { x: 366, y: 192 },
+  { x: 554, y: 232 },
+  { x: 682, y: 162 },
+  { x: 806, y: 232 },
+  { x: 992, y: 190 },
+  { x: 1204, y: 228 },
+  { x: 340, y: 288 },
+  { x: 600, y: 292 },
+  { x: 760, y: 292 },
+  { x: 980, y: 286 },
+  { x: 1220, y: 278 },
 ];
 
 interface WeaponSpec {
@@ -152,12 +193,6 @@ const WEAPON_SPECS: Record<WeaponType, WeaponSpec> = {
     arcSpan: 10,
   },
 };
-
-function getBaseFloorYAt(x: number): number {
-  if (x < 200) return 274;
-  if (x < 500) return 278;
-  return 272;
-}
 
 interface Box {
   x: number;
@@ -416,6 +451,7 @@ const PIXEL_GLYPHS_7X9: Record<string, string[]> = {
 interface EngineCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onBattleEnd: (summary: BattleSummary) => void;
+  onDragonVictory?: (summary: BattleSummary) => void;
   onDialogueChange?: (cue: DialogueCue | null) => void;
   onCutscenePhaseChange?: (phase: CutscenePhase) => void;
 }
@@ -454,6 +490,7 @@ export class PixelBattleEngine {
   private battleEnded = false;
   private endDelayTimer = 0;
   private pendingWinner: 'warrior' | 'dragon' | null = null;
+  private dragonDefeated = false;
 
   private camX = 120;
   private camY = 58;
@@ -530,6 +567,11 @@ export class PixelBattleEngine {
   private wFlashTimer = 0;
   private wInvulnTimer = 0;
   private wWalkClock = 0;
+  private wClimbing = false;
+  private wClimbCooldown = 0;
+  private wOnElevatorId: string | null = null;
+  private wToxicSplashAccum = 0;
+  private elevators: ActiveElevatorState[] = [];
 
   private cloakNodes: CloakNode[] = [];
 
@@ -782,8 +824,8 @@ export class PixelBattleEngine {
         this.wFacing = 1;
         this.wHurtTimer = 0;
         this.wY = getBaseFloorYAt(this.wX + 16) - WARRIOR_FEET_OFFSET;
-        this.dX = 460;
-        this.dY = 172;
+        this.dX = 780;
+        this.dY = 178;
         this.dVx = 0;
         this.dVy = 0;
         this.dFacing = -1;
@@ -793,6 +835,10 @@ export class PixelBattleEngine {
         this.emitHud();
       },
       onEndingComplete: (outcome) => {
+        if (outcome === 'warrior') {
+          this.unlockSubterraneanDungeon(false);
+          return;
+        }
         this.battleEnded = true;
         this.pendingWinner = outcome;
         this.endDelayTimer = 0.12;
@@ -800,18 +846,89 @@ export class PixelBattleEngine {
       },
     });
 
+    this.initElevators();
     this.initCloak();
 
     const moteColors = ['#b7dce2', '#8cf274', '#9bc7d4', '#f5e8ba'];
-    for (let i = 0; i < 36; i++) {
+    for (let i = 0; i < 64; i++) {
       this.forestMotes.push({
-        x: Math.random() * WORLD_WIDTH,
-        y: 60 + Math.random() * (WORLD_HEIGHT - 80),
+        x: Math.random() * ARENA_WIDTH,
+        y: 60 + Math.random() * (ARENA_HEIGHT - 80),
         speed: 4 + Math.random() * 8,
         drift: Math.random() * Math.PI * 2,
         color: moteColors[i % moteColors.length],
       });
     }
+  }
+
+  private initElevators(): void {
+    this.elevators = DUNGEON_ELEVATORS.map((spec) => ({
+      id: spec.id,
+      x: spec.x,
+      y: spec.startY,
+      prevY: spec.startY,
+      w: spec.w,
+      minY: spec.minY,
+      maxY: spec.maxY,
+      speed: spec.speed,
+      dir: spec.dir,
+    }));
+  }
+
+  private buildBattleSummary(winner: 'warrior' | 'dragon'): BattleSummary {
+    return {
+      winner,
+      durationSec: Math.max(1, Math.round(this.battleElapsed)),
+      durationMs: Math.max(1000, Math.round(this.battleElapsed * 1000)),
+      damageDealt: this.damageDealt,
+      damageTaken: this.damageTaken,
+      totalHealed: this.totalHealed,
+      attacksLanded: this.attacksLanded,
+      critsLanded: this.critsLanded,
+      parriesLanded: this.parriesLanded,
+    };
+  }
+
+  private unlockSubterraneanDungeon(playSfx: boolean): void {
+    this.dragonDefeated = true;
+    this.battleEnded = false;
+    this.pendingWinner = null;
+    this.activeDrop = null;
+    this.activeSkillDrop = null;
+    this.dAiState = 'defeated';
+    this.dVx = 0;
+    this.dVy = 0;
+    this.dY = getBaseFloorYAt(this.dX + WYVERN_W * 0.5) - WYVERN_H + 10;
+    cutsceneVoice.stopSpeech();
+    this.cutscene.resetToIdle();
+    if (playSfx) {
+      sound.playVictory();
+    }
+
+    // Shatter the eastern arena rune seal so the bridge opens seamlessly
+    this.spawnCrystalBurst(1352, 236, 26);
+    this.spawnInfernalBurst(1352, 254, 16);
+    this.shockwaves.push({
+      x: 1352,
+      y: 256,
+      radius: 8,
+      maxRadius: 68,
+      life: 0.35,
+      maxLife: 0.35,
+      color: '#75f5ff',
+    });
+    this.triggerDirectionalShake(1, 0, 4.2, 0.25);
+
+    this.callbacks.onDragonVictory?.(this.buildBattleSummary('warrior'));
+    this.emitHud();
+  }
+
+  public completeExploration(): void {
+    if (!this.dragonDefeated || this.battleEnded) return;
+    this.clearHeldInputs();
+    this.battleEnded = true;
+    this.pendingWinner = null;
+    this.callbacks.onBattleEnd(this.buildBattleSummary('warrior'));
   }
 
   private buildColorGradingLut(infernal: boolean): Uint8Array {
@@ -1038,6 +1155,7 @@ export class PixelBattleEngine {
   private isBattleTimerPaused(): boolean {
     return (
       this.battleEnded ||
+      this.dragonDefeated ||
       this.cutscene.isCutsceneLocked() ||
       this.wAwakeningTimer > 0 ||
       this.lastDanceTimer > 0 ||
@@ -1069,14 +1187,25 @@ export class PixelBattleEngine {
       return;
     }
     if (held && !this.heldDown) {
-      const floorHere = getBaseFloorYAt(this.wX + 16);
-      if (this.wGrounded && this.wY + WARRIOR_FEET_OFFSET < floorHere - 4) {
-        this.dropThroughTimer = 0.22;
-        this.wGrounded = false;
+      const feetX = this.wX + 16;
+      const feetY = this.wY + WARRIOR_FEET_OFFSET;
+      const inDungeon = this.dragonDefeated && feetX > 1360;
+      const floorHere = inDungeon ? WORLD_HEIGHT - 8 : getBaseFloorYAt(feetX);
+      if (this.wGrounded && !this.wClimbing && feetY < floorHere - 4) {
+        const onSolidMasonry =
+          inDungeon &&
+          DUNGEON_SOLID_BLOCKS.some(
+            (b) => feetX + 5 > b.x && feetX - 5 < b.x + b.w && Math.abs(feetY - b.y) <= 3
+          );
+        if (!onSolidMasonry) {
+          this.dropThroughTimer = 0.22;
+          this.wGrounded = false;
+        }
       } else if (
         !this.wGrounded &&
+        !this.wClimbing &&
         !this.wDiveSlamming &&
-        this.wY + WARRIOR_FEET_OFFSET < floorHere - 14
+        feetY < floorHere - 14
       ) {
         this.startDiveSlam();
       }
@@ -1106,13 +1235,26 @@ export class PixelBattleEngine {
 
   public triggerInteractOrParry(): void {
     if (this.isCinematicLocked()) return;
+    if (this.tryCompleteOverlookShrine()) return;
     if (this.tryPickupAnyDrop(38)) return;
     this.parryBuffer = 0.12;
   }
 
   public triggerInteract(): void {
     if (this.isCinematicLocked()) return;
+    if (this.tryCompleteOverlookShrine()) return;
     this.tryPickupAnyDrop(42);
+  }
+
+  private isNearOverlookShrine(): boolean {
+    return this.dragonDefeated && this.wX >= 5010 && this.wY <= 255;
+  }
+
+  private tryCompleteOverlookShrine(): boolean {
+    if (!this.isNearOverlookShrine()) return false;
+    sound.playVictory();
+    this.completeExploration();
+    return true;
   }
 
   public triggerHeal(): void {
@@ -1145,14 +1287,15 @@ export class PixelBattleEngine {
     this.battleEnded = false;
     this.pendingWinner = null;
     this.endDelayTimer = 0;
+    this.dragonDefeated = false;
     this.wDeathTimer = 0;
     this.cutsceneBleedAccum = 0;
     this.cutsceneDecapitated = false;
     this.cutsceneDevoured = false;
     this.severedHeadGrounded = false;
 
-    this.wX = 180;
-    this.wY = getBaseFloorYAt(196) - WARRIOR_FEET_OFFSET;
+    this.wX = 480;
+    this.wY = getBaseFloorYAt(496) - WARRIOR_FEET_OFFSET;
     this.wVx = 0;
     this.wVy = 0;
     this.wFacing = 1;
@@ -1197,11 +1340,16 @@ export class PixelBattleEngine {
     this.wFlashTimer = 0;
     this.wInvulnTimer = 0;
     this.wWalkClock = 0;
+    this.wClimbing = false;
+    this.wClimbCooldown = 0;
+    this.wOnElevatorId = null;
+    this.wToxicSplashAccum = 0;
     this.dropThroughTimer = 0;
+    this.initElevators();
     this.initCloak();
 
-    this.dX = 460;
-    this.dY = 172;
+    this.dX = 780;
+    this.dY = 178;
     this.dVx = 0;
     this.dVy = 0;
     this.dFacing = -1;
@@ -1209,8 +1357,8 @@ export class PixelBattleEngine {
     this.dMaxHp = BATTLE_CONFIG.dragonMaxHp;
     this.dAiState = 'reposition_glide';
     this.dAiTimer = 0.42;
-    this.dHoverTargetX = 420;
-    this.dHoverTargetY = 158;
+    this.dHoverTargetX = 740;
+    this.dHoverTargetY = 164;
     this.dLastAttack = '';
     this.dMoveHistory = [];
     this.dQueuedChain = null;
@@ -1225,7 +1373,7 @@ export class PixelBattleEngine {
     this.ldZoom = 1;
     this.ldLetterbox = 0;
     this.ldXBeamHitDone = false;
-    this.ldSkyTargetX = 320;
+    this.ldSkyTargetX = 680;
     this.ldSawSpinAccum = 0;
     this.ldFinisherStep = 0;
     this.dRecentHits = 0;
@@ -1234,14 +1382,14 @@ export class PixelBattleEngine {
     this.dPlayerRollSpam = 0;
     this.dPlayerRollDecay = 0;
     this.dDwellTimer = 0;
-    this.dDwellAnchorX = 490;
+    this.dDwellAnchorX = 810;
     this.dDwellAnchorY = 195;
     this.dCornerCrowdTimer = 0;
     this.dFlankSide = 1;
     this.dGlideTime = 0;
     this.dReboundTimer = 0;
-    this.dRecoverAnchorX = 460;
-    this.dVaultTargetX = 240;
+    this.dRecoverAnchorX = 780;
+    this.dVaultTargetX = 560;
     this.dFeintDone = false;
     this.dFakeoutLanded = false;
     this.dTailHitDone = false;
@@ -1261,8 +1409,8 @@ export class PixelBattleEngine {
     this.dHurtTimer = 0;
     this.dFlashTimer = 0;
 
-    this.camX = 110;
-    this.camY = 58;
+    this.camX = 420;
+    this.camY = 64;
 
     this.shards = [];
     this.flamePatches = [];
@@ -1289,15 +1437,15 @@ export class PixelBattleEngine {
 
     const initialPhase = this.cutscene.beginBattle(forceReplayIntro);
     if (initialPhase === 'FIRST_ENTRY_WALK') {
-      this.wX = 88;
-      this.wY = getBaseFloorYAt(104) - WARRIOR_FEET_OFFSET;
+      this.wX = 388;
+      this.wY = getBaseFloorYAt(404) - WARRIOR_FEET_OFFSET;
       this.wFacing = 1;
-      this.dX = 605;
+      this.dX = 905;
       this.dY = 112;
       this.dFacing = -1;
       this.dAiState = 'hover';
       this.ldLetterbox = 1;
-      this.camX = 0;
+      this.camX = 300;
       this.initCloak();
     }
 
@@ -1334,6 +1482,9 @@ export class PixelBattleEngine {
         this.dAiState === 'transforming' ||
         this.dAiState === 'dragon_react' ||
         this.dAiState === 'last_dance_charge',
+      dragonDefeated: this.dragonDefeated,
+      inDungeon: this.dragonDefeated && this.wX >= 1348,
+      nearOverlookShrine: this.isNearOverlookShrine(),
       lastDanceCinematic: this.lastDanceTimer > 0,
       lastDanceBannerActive: this.lastDanceTimer > 0 && this.lastDanceTimer <= 1.85,
       lastDanceMode: this.lastDanceMode,
@@ -1422,16 +1573,16 @@ export class PixelBattleEngine {
   }
 
   private sanitizeSimulationState(): void {
-    if (!Number.isFinite(this.wX)) this.wX = 180;
-    if (!Number.isFinite(this.wY)) this.wY = getBaseFloorYAt(196) - WARRIOR_FEET_OFFSET;
+    if (!Number.isFinite(this.wX)) this.wX = 480;
+    if (!Number.isFinite(this.wY)) this.wY = getBaseFloorYAt(496) - WARRIOR_FEET_OFFSET;
     if (!Number.isFinite(this.wVx)) this.wVx = 0;
     if (!Number.isFinite(this.wVy)) this.wVy = 0;
-    if (!Number.isFinite(this.dX)) this.dX = 460;
-    if (!Number.isFinite(this.dY)) this.dY = 172;
+    if (!Number.isFinite(this.dX)) this.dX = 780;
+    if (!Number.isFinite(this.dY)) this.dY = 178;
     if (!Number.isFinite(this.dVx)) this.dVx = 0;
     if (!Number.isFinite(this.dVy)) this.dVy = 0;
-    if (!Number.isFinite(this.camX)) this.camX = 110;
-    if (!Number.isFinite(this.camY)) this.camY = 58;
+    if (!Number.isFinite(this.camX)) this.camX = 420;
+    if (!Number.isFinite(this.camY)) this.camY = 64;
     if (!Number.isFinite(this.severedHeadX)) this.severedHeadX = this.dX;
     if (!Number.isFinite(this.severedHeadY)) this.severedHeadY = this.dY;
     if (!Number.isFinite(this.severedHeadVx)) this.severedHeadVx = 0;
@@ -1448,15 +1599,27 @@ export class PixelBattleEngine {
       m.x += Math.sin(this.elapsed * 1.4 + m.drift) * 6 * dt;
       if (m.y < 54) {
         m.y = BASE_GROUND_Y - 4;
-        m.x = Math.random() * WORLD_WIDTH;
+        m.x = Math.random() * ARENA_WIDTH;
+      }
+    }
+
+    for (const el of this.elevators) {
+      el.prevY = el.y;
+      el.y += el.dir * el.speed * dt;
+      if (el.y >= el.maxY) {
+        el.y = el.maxY;
+        el.dir = -1;
+      } else if (el.y <= el.minY) {
+        el.y = el.minY;
+        el.dir = 1;
       }
     }
 
     if (this.titleMode) {
-      this.camX = 118 + Math.sin(this.elapsed * 0.45) * 42;
-      this.camY = 58;
-      this.dX = 448 + Math.sin(this.elapsed * 1.1) * 32;
-      this.dY = 160 + Math.sin(this.elapsed * 2.2) * 9;
+      this.camX = 440 + Math.sin(this.elapsed * 0.45) * 90;
+      this.camY = 64;
+      this.dX = 760 + Math.sin(this.elapsed * 1.1) * 44;
+      this.dY = 166 + Math.sin(this.elapsed * 2.2) * 10;
       this.emitWyvernAmbientParticles(dt);
       this.updateParticlesAndVfx(dt);
       this.updateCloak(dt);
@@ -1533,6 +1696,9 @@ export class PixelBattleEngine {
       this.wAwakeningTimer <= 0 &&
       this.lastDanceTimer <= 0 &&
       !this.battleEnded &&
+      !this.dragonDefeated &&
+      this.dHp > 0 &&
+      this.dAiState !== 'defeated' &&
       this.dAiState !== 'death_fakeout' &&
       this.dAiState !== 'transforming' &&
       this.dAiState !== 'dragon_react';
@@ -1564,17 +1730,21 @@ export class PixelBattleEngine {
       return;
     }
 
-    this.updateWeaponDropSystem(dt);
-    this.updateSuperSkillSystem(dt);
+    if (!this.dragonDefeated) {
+      this.updateWeaponDropSystem(dt);
+      this.updateSuperSkillSystem(dt);
+    } else {
+      this.emitDefeatedArenaAndDungeonParticles(dt);
+    }
     this.updateWarrior(dt);
-    this.updateSlashWaves(dt);
-    this.updateLightningQueue(dt);
     this.updateWyvern(dt);
     this.updateShards(dt);
     this.updateFlamePatches(dt);
     this.updateFlamePillars(dt);
     this.updateEmberOrbs(dt);
     this.updateBossWaves(dt);
+    this.updateSlashWaves(dt);
+    this.updateLightningQueue(dt);
     this.emitWyvernAmbientParticles(dt);
     this.updateCloak(dt);
     this.updateCamera(dt);
@@ -1600,7 +1770,7 @@ export class PixelBattleEngine {
       // Slow limping gait using sword for support
       const limpCycle = Math.max(0, Math.sin(t * 3.6));
       const limpSpeed = 8 + limpCycle * 18;
-      if (this.wX < 216) {
+      if (this.wX < 516) {
         this.wX += limpSpeed * dt;
         this.wVx = limpSpeed;
         this.wWalkClock += dt * (2.6 + limpCycle * 2.8);
@@ -1634,7 +1804,7 @@ export class PixelBattleEngine {
       if (step === 0) {
         // Dragon descends gracefully into view while delivering condescending pity
         this.dFacing = -1;
-        this.dX = lerp(this.dX, 372, Math.min(1, 2.2 * dt));
+        this.dX = lerp(this.dX, 672, Math.min(1, 2.2 * dt));
         this.dY = lerp(this.dY, 138 + Math.sin(t * 3) * 4, Math.min(1, 2.8 * dt));
         this.wVx = 0;
         this.wY = getBaseFloorYAt(this.wX + 16) - WARRIOR_FEET_OFFSET;
@@ -1664,7 +1834,7 @@ export class PixelBattleEngine {
         if (this.wHurtTimer > 0) this.wHurtTimer = Math.max(0, this.wHurtTimer - dt);
         if (this.wFlashTimer > 0) this.wFlashTimer = Math.max(0, this.wFlashTimer - dt);
         this.wVy = Math.min(395, this.wVy + 640 * dt);
-        this.wX = Math.max(44, this.wX + this.wVx * dt);
+        this.wX = Math.max(344, this.wX + this.wVx * dt);
         this.wY += this.wVy * dt;
         const floorY = getBaseFloorYAt(this.wX + 16);
         if (this.wY + WARRIOR_FEET_OFFSET >= floorY) {
@@ -1673,8 +1843,8 @@ export class PixelBattleEngine {
           this.wVx *= Math.pow(0.05, dt);
           this.wGrounded = true;
         }
-        this.dX = lerp(this.dX, 420, Math.min(1, 3.2 * dt));
-        this.dY = lerp(this.dY, 160, Math.min(1, 3.2 * dt));
+        this.dX = lerp(this.dX, 720, Math.min(1, 3.2 * dt));
+        this.dY = lerp(this.dY, 166, Math.min(1, 3.2 * dt));
         this.dAiState = 'hover';
       }
       return;
@@ -1686,8 +1856,8 @@ export class PixelBattleEngine {
       this.wGrounded = true;
       this.wFacing = 1;
       this.wY = getBaseFloorYAt(this.wX + 16) - WARRIOR_FEET_OFFSET;
-      this.dX = lerp(this.dX, 442, Math.min(1, 2.5 * dt));
-      this.dY = lerp(this.dY, 166 + Math.sin(t * 2.5) * 4, Math.min(1, 2.5 * dt));
+      this.dX = lerp(this.dX, 748, Math.min(1, 2.5 * dt));
+      this.dY = lerp(this.dY, 172 + Math.sin(t * 2.5) * 4, Math.min(1, 2.5 * dt));
       this.dFacing = -1;
       return;
     }
@@ -1782,7 +1952,7 @@ export class PixelBattleEngine {
         this.wGrounded = true;
       }
     }
-    this.wX = Math.max(20, Math.min(WORLD_WIDTH - 52, this.wX + this.wVx * dt));
+    this.wX = Math.max(20, Math.min(ARENA_WIDTH - 52, this.wX + this.wVx * dt));
     this.wVx *= Math.pow(0.05, dt);
 
     const cx = this.wX + 16;
@@ -1873,7 +2043,7 @@ export class PixelBattleEngine {
     const dist = Math.abs(core.x - wCx);
     if (dist < 105) {
       const pushDir = wCx <= core.x ? -1 : 1;
-      this.wX = Math.max(48, Math.min(WORLD_WIDTH - 80, this.wX + pushDir * 55 * dt));
+      this.wX = Math.max(48, Math.min(ARENA_WIDTH - 80, this.wX + pushDir * 55 * dt));
     }
 
     // Swirling golden-crimson flames + wind distortion erupting around the Warrior
@@ -2038,7 +2208,9 @@ export class PixelBattleEngine {
     const picked = pool[Math.floor(Math.random() * pool.length)];
 
     const wCenter = this.wX + 16;
-    const goodSpots = DROP_SPOTS.filter((s) => Math.abs(s.x - wCenter) > 55);
+    const goodSpots = DROP_SPOTS.filter(
+      (s) => Math.abs(s.x - wCenter) > 65 && Math.abs(s.x - wCenter) < 340
+    );
     const spotPool = goodSpots.length > 0 ? goodSpots : DROP_SPOTS;
     const spot = spotPool[Math.floor(Math.random() * spotPool.length)];
 
@@ -2063,7 +2235,10 @@ export class PixelBattleEngine {
 
     const wCenter = this.wX + 16;
     const goodSpots = DROP_SPOTS.filter(
-      (s) => Math.abs(s.x - wCenter) > 40 && (!this.activeDrop || Math.abs(s.x - this.activeDrop.x) > 36)
+      (s) =>
+        Math.abs(s.x - wCenter) > 45 &&
+        Math.abs(s.x - wCenter) < 340 &&
+        (!this.activeDrop || Math.abs(s.x - this.activeDrop.x) > 36)
     );
     const spotPool = goodSpots.length > 0 ? goodSpots : DROP_SPOTS;
     const spot = spotPool[Math.floor(Math.random() * spotPool.length)];
@@ -2134,7 +2309,7 @@ export class PixelBattleEngine {
     const wCenter = this.wX + 16;
     const core = this.getDragonCoreCenter();
     this.lastEvent = { type: 'super_skill', skill };
-    sound.playSuperSkillPickup();
+    sound.playSuperSkillActivate(skill);
     this.shockwaves.push({
       x: wCenter,
       y: this.wY + 12,
@@ -2175,7 +2350,7 @@ export class PixelBattleEngine {
         this.dAiState !== 'transforming' &&
         Math.hypot(core.x - wCenter, core.y - (this.wY + 12)) <= 62
       ) {
-        this.applyDamageToDragon(32, true, this.wFacing, core.x, core.y);
+        this.applyDamageToDragon(32, true, this.wFacing, core.x, core.y, 'skill_aoe');
       }
     } else if (skill === 'parry_nova') {
       this.activeBuff = 'parry_nova';
@@ -2188,6 +2363,7 @@ export class PixelBattleEngine {
       this.activeBuffTimer = 8.0;
       this.wInvulnTimer = Math.max(this.wInvulnTimer, 2.0);
       this.wAttackCooldown = 0;
+      sound.playSlashWaveLaunch('blade', 3);
       for (let i = 0; i < 3; i++) {
         this.slashWaves.push({
           x: wCenter + this.wFacing * (12 + i * 10),
@@ -2206,6 +2382,7 @@ export class PixelBattleEngine {
     const coreBox = this.getDragonCoreHurtbox();
     for (let i = this.lightningQueue.length - 1; i >= 0; i--) {
       const bolt = this.lightningQueue[i];
+      if (!bolt) continue;
       if (!bolt.struck) {
         bolt.delay -= dt;
         if (bolt.delay <= 0) {
@@ -2223,7 +2400,7 @@ export class PixelBattleEngine {
             this.dAiState !== 'transforming' &&
             Math.abs(bolt.x - (coreBox.x + coreBox.w / 2)) <= 28
           ) {
-            this.applyDamageToDragon(24, true, this.wFacing, bolt.x, liveCore.y);
+            this.applyDamageToDragon(24, true, this.wFacing, bolt.x, liveCore.y, 'lightning');
           }
         }
       } else {
@@ -2237,6 +2414,7 @@ export class PixelBattleEngine {
     const coreBox = this.getDragonCoreHurtbox();
     for (let i = this.slashWaves.length - 1; i >= 0; i--) {
       const sw = this.slashWaves[i];
+      if (!sw) continue;
       sw.life -= dt;
       sw.x += sw.vx * dt;
       if (sw.life <= 0 || sw.x < 10 || sw.x > WORLD_WIDTH - 10) {
@@ -2254,10 +2432,62 @@ export class PixelBattleEngine {
         const contact = this.boxesOverlap(waveBox, coreBox);
         if (contact) {
           sw.hitDone = true;
-          this.applyDamageToDragon(16, false, sw.vx >= 0 ? 1 : -1, contact.x, contact.y);
           this.slashWaves.splice(i, 1);
+          this.applyDamageToDragon(
+            16,
+            false,
+            sw.vx >= 0 ? 1 : -1,
+            contact.x,
+            contact.y,
+            'slash_wave'
+          );
         }
       }
+    }
+  }
+
+  private emitDefeatedArenaAndDungeonParticles(dt: number): void {
+    // Rising embers & smoke from the freshly defeated dragon carcass in the left arena
+    if (this.camX < 1450) {
+      if (Math.random() < Math.min(1, 32 * dt)) {
+        const px = this.dX + 8 + Math.random() * 64;
+        const py = this.dY + 28 + Math.random() * 18;
+        const isSmoke = Math.random() < 0.42;
+        this.pushParticle({
+          x: px,
+          y: py,
+          vx: (Math.random() - 0.5) * 14 + 4,
+          vy: isSmoke ? -18 - Math.random() * 16 : -26 - Math.random() * 24,
+          life: isSmoke ? 0.72 : 0.52,
+          maxLife: isSmoke ? 0.72 : 0.52,
+          color: isSmoke
+            ? Math.random() < 0.5
+              ? '#334155'
+              : '#475569'
+            : Math.random() < 0.5
+              ? '#f97316'
+              : '#fde047',
+          size: isSmoke ? 2 : 1,
+          gravity: -10,
+        });
+      }
+    }
+
+    // Drifting bioluminescent spores & green cavern vapors inside the subterranean dungeon
+    if (this.camX > 1220 && Math.random() < Math.min(1, 24 * dt)) {
+      const sx = this.camX + Math.random() * VIEW_WIDTH;
+      const sy = this.camY + Math.random() * VIEW_HEIGHT;
+      this.pushParticle({
+        x: sx,
+        y: sy,
+        vx: (Math.random() - 0.5) * 10,
+        vy: -8 - Math.random() * 12,
+        life: 0.9,
+        maxLife: 0.9,
+        color: Math.random() < 0.55 ? '#5eead4' : '#a3f74d',
+        size: 1,
+        gravity: -2,
+      });
     }
   }
 
@@ -2342,6 +2572,14 @@ export class PixelBattleEngine {
     const wCenterX = this.wX + 16;
     const dCenter = this.getDragonCoreCenter();
     const dist = Math.abs(dCenter.x - wCenterX);
+    const maxCamX = this.dragonDefeated ? WORLD_WIDTH - VIEW_WIDTH : ARENA_WIDTH - VIEW_WIDTH;
+    const localMaxCamY = !this.dragonDefeated
+      ? ARENA_HEIGHT - VIEW_HEIGHT
+      : wCenterX < 1340
+        ? ARENA_HEIGHT - VIEW_HEIGHT
+        : wCenterX < 1660
+          ? lerp(ARENA_HEIGHT - VIEW_HEIGHT, 240, (wCenterX - 1340) / 320)
+          : WORLD_HEIGHT - VIEW_HEIGHT;
 
     if (this.cutscene.isCutsceneLocked()) {
       const phase = this.cutscene.getPhase();
@@ -2351,8 +2589,8 @@ export class PixelBattleEngine {
         focusX = wCenterX * 0.52 + dCenter.x * 0.48;
         focusY = (this.wY + 12) * 0.55 + dCenter.y * 0.45;
       }
-      const targetX = Math.max(0, Math.min(WORLD_WIDTH - VIEW_WIDTH, focusX - VIEW_WIDTH / 2));
-      const targetY = Math.max(0, Math.min(WORLD_HEIGHT - VIEW_HEIGHT, focusY - VIEW_HEIGHT * 0.62));
+      const targetX = Math.max(0, Math.min(maxCamX, focusX - VIEW_WIDTH / 2));
+      const targetY = Math.max(0, Math.min(localMaxCamY, focusY - VIEW_HEIGHT * 0.62));
       const smooth = 1 - Math.exp(-5.5 * dt);
       this.camX += (targetX - this.camX) * smooth;
       this.camY += (targetY - this.camY) * smooth;
@@ -2364,8 +2602,8 @@ export class PixelBattleEngine {
     if (this.lastDanceTimer > 0) {
       const midX = (wCenterX + dCenter.x) * 0.5 - VIEW_WIDTH / 2;
       const midY = (this.wY + 12 + dCenter.y) * 0.5 - VIEW_HEIGHT * 0.56;
-      const clampedX = Math.max(0, Math.min(WORLD_WIDTH - VIEW_WIDTH, midX));
-      const clampedY = Math.max(0, Math.min(WORLD_HEIGHT - VIEW_HEIGHT, midY));
+      const clampedX = Math.max(0, Math.min(maxCamX, midX));
+      const clampedY = Math.max(0, Math.min(localMaxCamY, midY));
       const smooth = 1 - Math.exp(-8.5 * dt);
       this.camX += (clampedX - this.camX) * smooth;
       this.camY += (clampedY - this.camY) * smooth;
@@ -2379,15 +2617,15 @@ export class PixelBattleEngine {
     this.ldZoom += (1 - this.ldZoom) * Math.min(1, 9 * dt);
     this.ldLetterbox += (0 - this.ldLetterbox) * Math.min(1, 9 * dt);
 
-    let targetX = wCenterX + this.wFacing * 44 - VIEW_WIDTH / 2;
-    if (dist < 280) {
+    let targetX = wCenterX + this.wFacing * (this.dragonDefeated ? 52 : 44) - VIEW_WIDTH / 2;
+    if (!this.dragonDefeated && dist < 280) {
       const midX = wCenterX * 0.58 + dCenter.x * 0.42 - VIEW_WIDTH / 2;
       targetX = targetX * 0.4 + midX * 0.6;
     }
-    const targetY = this.wY + 12 - VIEW_HEIGHT * 0.68;
+    const targetY = this.wY + 12 - VIEW_HEIGHT * (this.dragonDefeated && wCenterX > 1580 ? 0.54 : 0.62);
 
-    const clampedX = Math.max(0, Math.min(WORLD_WIDTH - VIEW_WIDTH, targetX));
-    const clampedY = Math.max(0, Math.min(WORLD_HEIGHT - VIEW_HEIGHT, targetY));
+    const clampedX = Math.max(0, Math.min(maxCamX, targetX));
+    const clampedY = Math.max(0, Math.min(localMaxCamY, targetY));
 
     const smoothX = 1 - Math.exp(-10.5 * dt);
     const smoothY = 1 - Math.exp(-7.2 * dt);
@@ -2445,11 +2683,21 @@ export class PixelBattleEngine {
     if (this.wRollCooldown > 0) this.wRollCooldown = Math.max(0, this.wRollCooldown - dt);
     if (this.wHealAnimTimer > 0) this.wHealAnimTimer = Math.max(0, this.wHealAnimTimer - dt);
     if (this.dropThroughTimer > 0) this.dropThroughTimer = Math.max(0, this.dropThroughTimer - dt);
+    if (this.wClimbCooldown > 0) this.wClimbCooldown = Math.max(0, this.wClimbCooldown - dt);
+    if (this.wToxicSplashAccum > 0) this.wToxicSplashAccum = Math.max(0, this.wToxicSplashAccum - dt);
 
     if (this.jumpBuffer > 0) this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
     if (this.rollBuffer > 0) this.rollBuffer = Math.max(0, this.rollBuffer - dt);
     if (this.attackBuffer > 0) this.attackBuffer = Math.max(0, this.attackBuffer - dt);
     if (this.parryBuffer > 0) this.parryBuffer = Math.max(0, this.parryBuffer - dt);
+
+    // Carry warrior smoothly when riding a moving chain elevator
+    if (this.wGrounded && this.wOnElevatorId) {
+      const activeEl = this.elevators.find((e) => e.id === this.wOnElevatorId);
+      if (activeEl) {
+        this.wY += activeEl.y - activeEl.prevY;
+      }
+    }
 
     if (this.wGrounded) {
       this.wCoyoteTimer = 0.1;
@@ -2459,6 +2707,99 @@ export class PixelBattleEngine {
     }
 
     if (this.flameBurnCooldown > 0) this.flameBurnCooldown = Math.max(0, this.flameBurnCooldown - dt);
+
+    // Interactive Stone Ladders & Hanging Iron Chains inside the Subterranean Dungeon
+    const wFeetXPre = this.wX + 16;
+    const wFeetYPre = this.wY + WARRIOR_FEET_OFFSET;
+    const climbTarget = this.dragonDefeated
+      ? DUNGEON_CLIMBABLES.find(
+          (c) =>
+            Math.abs(wFeetXPre - c.x) <= 13 &&
+            wFeetYPre >= c.y - 2 &&
+            this.wY + 6 <= c.y + c.h
+        ) ?? null
+      : null;
+
+    if (!this.wClimbing && climbTarget && this.wClimbCooldown <= 0) {
+      const wantsClimbUpFromGround =
+        this.wGrounded &&
+        this.jumpBuffer > 0 &&
+        !this.heldLeft &&
+        !this.heldRight &&
+        wFeetYPre > climbTarget.y + 12;
+      const wantsClimbDownFromTop =
+        this.wGrounded && this.heldDown && Math.abs(wFeetYPre - climbTarget.y) <= 12;
+      const wantsGrabMidAir = !this.wGrounded && (this.jumpHeld || this.heldDown);
+
+      if (wantsClimbUpFromGround || wantsClimbDownFromTop || wantsGrabMidAir) {
+        this.wClimbing = true;
+        this.wGrounded = false;
+        this.wOnElevatorId = null;
+        this.wDiveSlamming = false;
+        this.wRollTimer = 0;
+        this.wAttackTimer = 0;
+        this.jumpBuffer = 0;
+        this.wVx = 0;
+        this.wVy = wantsClimbDownFromTop ? 80 : 0;
+        if (wantsClimbDownFromTop) this.wY += 6;
+      }
+    }
+
+    if (this.wClimbing) {
+      if (!climbTarget || this.rollBuffer > 0) {
+        this.wClimbing = false;
+        this.wClimbCooldown = 0.22;
+      } else {
+        const moveDir = (this.heldRight ? 1 : 0) - (this.heldLeft ? 1 : 0);
+        this.wGrounded = false;
+        this.wOnElevatorId = null;
+        this.wAirJumpsLeft = this.getMaxAirJumps();
+
+        if (moveDir !== 0 && this.jumpBuffer > 0) {
+          this.jumpBuffer = 0;
+          this.wClimbing = false;
+          this.wClimbCooldown = 0.26;
+          this.wFacing = moveDir > 0 ? 1 : -1;
+          this.wVx = this.wFacing * 150;
+          this.wVy = -242;
+          sound.playJump(1);
+        } else {
+          if (moveDir !== 0) {
+            this.wFacing = moveDir > 0 ? 1 : -1;
+            this.wX += moveDir * 78 * dt;
+          } else {
+            this.wX += (climbTarget.x - 16 - this.wX) * Math.min(1, 14 * dt);
+          }
+
+          if (this.jumpHeld) {
+            this.wVy = -116;
+            this.wWalkClock += dt * 11;
+          } else if (this.heldDown) {
+            this.wVy = 128;
+            this.wWalkClock += dt * 11;
+          } else {
+            this.wVy = 0;
+          }
+
+          this.wY += this.wVy * dt;
+          const nextFeetY = this.wY + WARRIOR_FEET_OFFSET;
+          if (nextFeetY <= climbTarget.y && this.wVy < 0) {
+            this.wY = climbTarget.y - WARRIOR_FEET_OFFSET;
+            this.wVy = 0;
+            this.wClimbing = false;
+            this.wGrounded = true;
+            this.wClimbCooldown = 0.22;
+          } else if (nextFeetY >= climbTarget.y + climbTarget.h && this.wVy > 0) {
+            this.wClimbing = false;
+            this.wClimbCooldown = 0.22;
+          } else if (Math.abs(this.wX + 16 - climbTarget.x) > 14) {
+            this.wClimbing = false;
+            this.wClimbCooldown = 0.16;
+          }
+          return;
+        }
+      }
+    }
 
     if (this.rollBuffer > 0 && this.wRollCooldown <= 0 && this.wRollTimer <= 0 && !this.wDiveSlamming) {
       this.rollBuffer = 0;
@@ -2475,7 +2816,7 @@ export class PixelBattleEngine {
       const moveDir = (this.heldRight ? 1 : 0) - (this.heldLeft ? 1 : 0);
       if (moveDir !== 0) this.wFacing = moveDir > 0 ? 1 : -1;
       this.wVx = this.wFacing * (this.activeBuff === 'lightning_dash' ? 310 : 280);
-      sound.playDash();
+      sound.playDash(this.activeBuff === 'lightning_dash');
       this.spawnWhiteRollPuff(this.wX + 16, this.wY + 21);
 
       // Souls-like AI telemetry: track player roll spam near dragon
@@ -2490,6 +2831,7 @@ export class PixelBattleEngine {
       const fromGround = this.wCoyoteTimer > 0;
       this.jumpBuffer = 0;
       this.wCoyoteTimer = 0;
+      this.wOnElevatorId = null;
       const maxAir = this.getMaxAirJumps();
       let jumpIndex = 1;
       if (!fromGround) {
@@ -2525,7 +2867,7 @@ export class PixelBattleEngine {
       this.wAttackTimer = 0;
       this.wParryTimer = 0.28;
       this.wParryCooldown = BATTLE_CONFIG.parryCooldownSec;
-      sound.playUiTick();
+      sound.playParryRaise(this.activeBuff === 'parry_nova');
     }
 
     if (this.healQueued) {
@@ -2550,7 +2892,11 @@ export class PixelBattleEngine {
           '#34d399',
           2
         );
-        this.cutscene.notifyCombatEvent('player_heal', true);
+        const dragonCanSpeak =
+          !this.dragonDefeated &&
+          this.dHp > 0 &&
+          this.dAiState !== 'defeated';
+        this.cutscene.notifyCombatEvent('player_heal', dragonCanSpeak);
         this.emitHud();
       }
     }
@@ -2579,9 +2925,16 @@ export class PixelBattleEngine {
       if (moveDir !== 0) this.wFacing = moveDir > 0 ? 1 : -1;
 
       this.wVx = this.wFacing * (this.wComboStep === 3 ? 82 : 48);
-      sound.playComboSlash(this.wComboStep, false, this.wWeapon);
+      const buffElem =
+        this.activeBuff === 'blade_flurry'
+          ? 'blade'
+          : this.activeBuff === 'meteor_slam'
+            ? 'fire'
+            : null;
+      sound.playComboSlash(this.wComboStep, false, this.wWeapon, buffElem);
 
       if (this.activeBuff === 'meteor_slam' || this.activeBuff === 'blade_flurry') {
+        sound.playSlashWaveLaunch(this.activeBuff === 'blade_flurry' ? 'blade' : 'fire');
         this.slashWaves.push({
           x: this.wX + 16 + this.wFacing * 14,
           y: this.wY + 14,
@@ -2619,8 +2972,8 @@ export class PixelBattleEngine {
           this.dAiState !== 'transforming'
         ) {
           this.wRollBoltDone = true;
-          sound.playThunderStrike();
-          this.applyDamageToDragon(22, true, this.wFacing, hit.x, hit.y);
+          sound.playLightningDashImpact();
+          this.applyDamageToDragon(22, true, this.wFacing, hit.x, hit.y, 'lightning');
         }
       }
 
@@ -2667,60 +3020,218 @@ export class PixelBattleEngine {
       const grav = this.wVy > 0 ? 730 : 610;
       this.wVy = Math.min(395, this.wVy + grav * dt);
     }
-    this.wX += this.wVx * dt;
-    this.wY += this.wVy * dt;
 
+    // Active solid blocks: eastern Arena seal while Dragon is alive, plus full Dungeon solid masonry
+    const checkSolidBlocks = this.wX >= 1310 || !this.dragonDefeated;
+    const activeSolids: SolidBlock[] = [];
+    if (!this.dragonDefeated) {
+      activeSolids.push(ARENA_SEAL_BLOCK);
+    }
+    if (this.dragonDefeated && checkSolidBlocks) {
+      for (const blk of DUNGEON_SOLID_BLOCKS) {
+        if (blk.x + blk.w >= this.wX - 40 && blk.x <= this.wX + 72) {
+          activeSolids.push(blk);
+        }
+      }
+    }
+
+    // Horizontal step + solid wall push / auto-step-up for winding stone stairs
+    this.wX += this.wVx * dt;
+    const activeMaxX = this.dragonDefeated ? WORLD_WIDTH - 48 : ARENA_WIDTH - 48;
     if (this.wX < 20) this.wX = 20;
-    if (this.wX > WORLD_WIDTH - 52) this.wX = WORLD_WIDTH - 52;
+    if (this.wX > activeMaxX) this.wX = activeMaxX;
+
+    if (activeSolids.length > 0) {
+      let hLeft = this.wX + 9;
+      let hRight = this.wX + 23;
+      const hTop = this.wY + 6;
+      const hBottom = this.wY + WARRIOR_FEET_OFFSET - 1;
+      for (const blk of activeSolids) {
+        if (hRight > blk.x && hLeft < blk.x + blk.w && hBottom > blk.y && hTop < blk.y + blk.h) {
+          const stepUp = hBottom - blk.y;
+          if (stepUp > 0 && stepUp <= 18 && this.wVy >= -40) {
+            // Smoothly step up stone stairs & carved ramps
+            const candidateTop = blk.y - WARRIOR_FEET_OFFSET + 6;
+            const headBlocked = activeSolids.some(
+              (other) =>
+                other !== blk &&
+                hRight > other.x &&
+                hLeft < other.x + other.w &&
+                candidateTop < other.y + other.h &&
+                blk.y > other.y
+            );
+            if (!headBlocked) {
+              this.wY = blk.y - WARRIOR_FEET_OFFSET;
+              this.wGrounded = true;
+              this.wVy = 0;
+              continue;
+            }
+          }
+          if (this.wVx > 0) {
+            this.wX = blk.x - 23;
+          } else if (this.wVx < 0) {
+            this.wX = blk.x + blk.w - 9;
+          } else if (this.wX + 16 < blk.x + blk.w / 2) {
+            this.wX = blk.x - 23;
+          } else {
+            this.wX = blk.x + blk.w - 9;
+          }
+          this.wVx = 0;
+          hLeft = this.wX + 9;
+          hRight = this.wX + 23;
+        }
+      }
+    }
+
+    // Vertical step + ceiling bonk
+    this.wY += this.wVy * dt;
+    if (this.wVy < 0 && activeSolids.length > 0) {
+      const hLeft = this.wX + 9;
+      const hRight = this.wX + 23;
+      const hTop = this.wY + 6;
+      const hBottom = this.wY + WARRIOR_FEET_OFFSET;
+      for (const blk of activeSolids) {
+        if (hRight > blk.x && hLeft < blk.x + blk.w && hBottom > blk.y && hTop < blk.y + blk.h) {
+          if (prevFeetY - 18 >= blk.y + blk.h - 10) {
+            this.wY = blk.y + blk.h - 6;
+            this.wVy = 0;
+            break;
+          }
+        }
+      }
+    }
 
     const feetXCenter = this.wX + 16;
     const feetY = this.wY + WARRIOR_FEET_OFFSET;
-    let landedPlatform: Platform | null = null;
+    let landedY: number | null = null;
+    let landedElevatorId: string | null = null;
 
     if (this.wVy >= 0) {
       for (const plat of PLATFORMS) {
         if (plat.oneWay && this.dropThroughTimer > 0 && !this.wDiveSlamming) continue;
         const withinX = feetXCenter >= plat.x - 5 && feetXCenter <= plat.x + plat.w + 5;
-        const stepAllowance = !plat.oneWay && wasGrounded ? 9 : 4;
+        const stepAllowance = !plat.oneWay && wasGrounded ? 10 : 4;
         if (withinX && prevFeetY <= plat.y + stepAllowance && feetY >= plat.y) {
-          landedPlatform = plat;
-          break;
+          if (landedY === null || plat.y < landedY) landedY = plat.y;
+        }
+      }
+
+      if (this.dragonDefeated) {
+        for (const blk of activeSolids) {
+          const withinX = feetXCenter >= blk.x - 5 && feetXCenter <= blk.x + blk.w + 5;
+          const stepAllowance = wasGrounded ? 16 : 6;
+          if (withinX && prevFeetY <= blk.y + stepAllowance && feetY >= blk.y) {
+            if (landedY === null || blk.y < landedY) landedY = blk.y;
+          }
+        }
+
+        for (const plat of DUNGEON_PLATFORMS) {
+          if (plat.oneWay && this.dropThroughTimer > 0 && !this.wDiveSlamming) continue;
+          const withinX = feetXCenter >= plat.x - 5 && feetXCenter <= plat.x + plat.w + 5;
+          if (!withinX) continue;
+          const surfY = plat.y + getBridgeSagAt(plat, feetXCenter);
+          const stepAllowance = wasGrounded ? 10 : 5;
+          if (prevFeetY <= surfY + stepAllowance && feetY >= surfY) {
+            if (landedY === null || surfY < landedY) landedY = surfY;
+          }
+        }
+
+        for (const el of this.elevators) {
+          const withinX = feetXCenter >= el.x - 4 && feetXCenter <= el.x + el.w + 4;
+          const stepAllowance = wasGrounded ? 12 : 6;
+          if (withinX && prevFeetY <= el.y + stepAllowance && feetY >= el.y) {
+            if (landedY === null || el.y < landedY) {
+              landedY = el.y;
+              landedElevatorId = el.id;
+            }
+          }
         }
       }
     }
 
-    // Auto-ledge grab/vault on elevated platforms
-    if (!landedPlatform && !this.wGrounded && !this.wDiveSlamming && this.wVy > -120) {
-      for (const plat of PLATFORMS) {
-        if (!plat.oneWay) continue;
-        const nearY = feetY >= plat.y - 6 && feetY <= plat.y + 10;
+    // Auto-ledge grab/vault on elevated platforms (arena + dungeon)
+    if (landedY === null && !this.wGrounded && !this.wDiveSlamming && this.wVy > -120) {
+      const checkLedge = (px: number, py: number, pw: number): boolean => {
+        const nearY = feetY >= py - 6 && feetY <= py + 10;
         const nearLeftLedge =
-          this.wFacing === 1 && this.heldRight && feetXCenter >= plat.x - 12 && feetXCenter <= plat.x + 8;
+          this.wFacing === 1 && this.heldRight && feetXCenter >= px - 12 && feetXCenter <= px + 8;
         const nearRightLedge =
-          this.wFacing === -1 && this.heldLeft && feetXCenter >= plat.x + plat.w - 8 && feetXCenter <= plat.x + plat.w + 12;
+          this.wFacing === -1 &&
+          this.heldLeft &&
+          feetXCenter >= px + pw - 8 &&
+          feetXCenter <= px + pw + 12;
 
         if (nearY && (nearLeftLedge || nearRightLedge)) {
-          this.wY = plat.y - WARRIOR_FEET_OFFSET;
-          this.wX = nearLeftLedge ? plat.x - 10 : plat.x + plat.w - 22;
+          this.wY = py - WARRIOR_FEET_OFFSET;
+          this.wX = nearLeftLedge ? px - 10 : px + pw - 22;
           this.wVy = 0;
           this.wGrounded = true;
           this.wAirJumpsLeft = this.getMaxAirJumps();
-          this.spawnDustBurst(this.wX + 16, plat.y, '#8cf274');
-          landedPlatform = plat;
-          break;
+          this.spawnDustBurst(this.wX + 16, py, '#8cf274');
+          landedY = py;
+          return true;
+        }
+        return false;
+      };
+
+      for (const plat of PLATFORMS) {
+        if (!plat.oneWay) continue;
+        if (checkLedge(plat.x, plat.y, plat.w)) break;
+      }
+      if (landedY === null && this.dragonDefeated) {
+        for (const plat of DUNGEON_PLATFORMS) {
+          if (!plat.oneWay) continue;
+          if (checkLedge(plat.x, plat.y, plat.w)) break;
         }
       }
     }
 
-    if (landedPlatform) {
+    if (landedY !== null) {
       const wasDive = this.wDiveSlamming;
-      this.wY = landedPlatform.y - WARRIOR_FEET_OFFSET;
+      this.wY = landedY - WARRIOR_FEET_OFFSET;
       this.wVy = 0;
       this.wGrounded = true;
+      this.wOnElevatorId = landedElevatorId;
       this.wDiveSlamming = false;
-      if (wasDive) this.resolveDiveSlamImpact(landedPlatform.y);
+      if (wasDive) this.resolveDiveSlamImpact(landedY);
     } else {
       this.wGrounded = false;
+      this.wOnElevatorId = null;
+    }
+
+    // Buoyant wading inside bottom Toxic Green & Cyan Pools (atmospheric exploration, no cheap death)
+    if (this.dragonDefeated && feetY > 888) {
+      const inPool = DUNGEON_TOXIC_POOLS.find(
+        (p) => feetXCenter >= p.x && feetXCenter <= p.x + p.w && feetY > p.y + 4
+      );
+      if (inPool) {
+        this.wAirJumpsLeft = this.getMaxAirJumps();
+        this.wCoyoteTimer = 0.14;
+        this.wDiveSlamming = false;
+        if (feetY > inPool.y + 18) {
+          this.wVy = Math.min(this.wVy, 35) - 960 * dt;
+        } else {
+          this.wVy = Math.min(this.wVy, 24);
+        }
+        if ((Math.abs(this.wVx) > 20 || Math.abs(this.wVy) > 30) && this.wToxicSplashAccum <= 0) {
+          this.wToxicSplashAccum = 0.12;
+          this.pushParticle({
+            x: feetXCenter + (Math.random() - 0.5) * 10,
+            y: inPool.y,
+            vx: (Math.random() - 0.5) * 28,
+            vy: -26 - Math.random() * 18,
+            life: 0.35,
+            maxLife: 0.35,
+            color: inPool.hue === 'green' ? '#a3f74d' : '#5eead4',
+            size: 2,
+            gravity: 160,
+          });
+        }
+      }
+      if (this.wY > WORLD_HEIGHT - WARRIOR_FEET_OFFSET - 8) {
+        this.wY = WORLD_HEIGHT - WARRIOR_FEET_OFFSET - 8;
+        this.wVy = 0;
+      }
     }
 
     if (this.wAwakened && !this.battleEnded && Math.random() < 0.48) {
@@ -2764,7 +3275,11 @@ export class PixelBattleEngine {
       }
 
       if (prevAttackTimer > 0 && this.wAttackTimer === 0 && !this.wAttackHitDone) {
-        this.cutscene.notifyCombatEvent('player_miss', true);
+        const dragonCanSpeak =
+          !this.dragonDefeated &&
+          this.dHp > 0 &&
+          this.dAiState !== 'defeated';
+        this.cutscene.notifyCombatEvent('player_miss', dragonCanSpeak);
       }
     }
 
@@ -2776,7 +3291,7 @@ export class PixelBattleEngine {
 
   private resolveDiveSlamImpact(surfaceY: number): void {
     const isMeteor = this.activeBuff === 'meteor_slam';
-    sound.playDiveSlam();
+    sound.playDiveSlam(isMeteor);
     this.triggerDirectionalShake(0, 1, isMeteor ? 5.2 : 4.0, 0.24);
     this.shockwaves.push({
       x: this.wX + 16,
@@ -2809,7 +3324,8 @@ export class PixelBattleEngine {
         true,
         wCenter < coreCenterX ? 1 : -1,
         coreCenterX,
-        core.y + core.h / 2
+        core.y + core.h / 2,
+        'slam'
       );
     }
   }
@@ -2841,7 +3357,8 @@ export class PixelBattleEngine {
     isCrit: boolean,
     dir: number,
     contactX?: number,
-    contactY?: number
+    contactY?: number,
+    source: DragonHitSource = 'melee'
   ): void {
     if (
       this.battleEnded ||
@@ -2865,8 +3382,18 @@ export class PixelBattleEngine {
     this.dRecentHits += 1;
     this.dHitDecayTimer = 1.6;
 
-    // Realistic weapon-specific impact sound + fierce dragon screech on burst/crits
-    sound.playWeaponHit(this.wWeapon, isCrit);
+    // Realistic weapon-specific impact + dragon scale crunch, crit shock, flame sear & dragon screech
+    if (source === 'melee') {
+      sound.playWeaponHit(this.wWeapon, isCrit);
+    }
+    sound.playDragonHitImpactLayer({
+      isCrit,
+      comboStep: this.wComboStep,
+      awakened: this.wAwakened,
+      stunned: this.dAiState === 'stunned',
+      phase2: this.dPhase2Triggered,
+      source,
+    });
     if (isCrit && Math.random() < 0.55) {
       sound.playDragonScreech(this.dPhase2Triggered);
     }
@@ -2882,7 +3409,7 @@ export class PixelBattleEngine {
       this.dAiState === 'p2_spiral_charge' ||
       this.dAiState === 'p2_slam_drop';
     if (!stationaryAttack) {
-      this.dX = Math.max(20, Math.min(WORLD_WIDTH - WYVERN_W - 20, this.dX + dir * kb));
+      this.dX = Math.max(20, Math.min(ARENA_WIDTH - WYVERN_W - 20, this.dX + dir * kb));
     }
 
     this.hitstopTimer = isCrit ? 0.056 : 0.036;
@@ -2936,10 +3463,7 @@ export class PixelBattleEngine {
 
       const startedCutscene = this.cutscene.beginEnding('warrior');
       if (!startedCutscene) {
-        this.battleEnded = true;
-        this.pendingWinner = 'warrior';
-        this.endDelayTimer = 1.25;
-        sound.playVictory();
+        this.unlockSubterraneanDungeon(true);
       } else {
         this.clearHeldInputs();
         this.emitHud();
@@ -2957,6 +3481,9 @@ export class PixelBattleEngine {
     this.lastEvent = { type: 'warrior_parry' };
 
     sound.playParryClang();
+    if (isParryNova) {
+      sound.playParryNovaExplosion();
+    }
     this.hitstopTimer = 0.062;
     this.triggerDirectionalShake(this.wFacing, 0, isParryNova ? 5.2 : 4.0, 0.2);
 
@@ -2989,8 +3516,9 @@ export class PixelBattleEngine {
       this.dVx = -this.dFacing * 72;
       this.dVy = 0;
       const core = this.getDragonCoreCenter();
-      this.applyDamageToDragon(counterDmg, true, this.wFacing, core.x, core.y);
+      this.applyDamageToDragon(counterDmg, true, this.wFacing, core.x, core.y, 'parry');
     }
+
     this.emitHud();
   }
 
@@ -3052,10 +3580,15 @@ export class PixelBattleEngine {
     this.emitHud();
 
     if (this.wHp > 0 && remaining > 0) {
-      this.cutscene.notifyCombatEvent('player_hit', true);
+      const dragonCanSpeak =
+        !this.dragonDefeated &&
+        this.dHp > 0 &&
+        this.dAiState !== 'defeated';
+      this.cutscene.notifyCombatEvent('player_hit', dragonCanSpeak);
     }
 
     if (this.wHp <= 0) {
+
       // Warrior Phase 2 Death -> One-time Cinematic Flame Awakening (500 HP) + Dragon Furious Reaction!
       if (this.dPhase2Triggered && !this.wAwakened) {
         this.wHp = 0;
@@ -3231,7 +3764,7 @@ export class PixelBattleEngine {
       this.dAiTimer = 0.42 / spd;
       sound.playWyvernTelegraph('crystal', true);
       for (let i = -1; i <= 1; i++) {
-        const ox = Math.max(55, Math.min(WORLD_WIDTH - 55, wCenterX + i * 76));
+        const ox = Math.max(55, Math.min(ARENA_WIDTH - 55, wCenterX + i * 76));
         const oy = Math.max(125, Math.min(242, this.wY - 14 + Math.abs(i) * 20));
         this.emberOrbs.push({
           x: ox,
@@ -3281,7 +3814,7 @@ export class PixelBattleEngine {
       // 13) Sky-Fall Meteor Cataclysm
       this.dAiState = 'ld_skyfall_rise';
       this.dAiTimer = 0.48 / spd;
-      this.ldSkyTargetX = Math.max(96, Math.min(WORLD_WIDTH - 96, (wCenterX + 320) * 0.5));
+      this.ldSkyTargetX = Math.max(96, Math.min(ARENA_WIDTH - 96, (wCenterX + ARENA_WIDTH * 0.5) * 0.5));
       this.dSwoopHitDone = false;
       sound.playWingGust();
       sound.playDragonScreech(true);
@@ -3316,10 +3849,9 @@ export class PixelBattleEngine {
       this.dAiState = 'ld_matrix_windup';
       this.dAiTimer = 0.42 / spd;
       sound.playDragonScreech(true);
-      const startEven = Math.random() < 0.5;
-      const baseX = startEven ? 88 : 132;
-      for (let i = 0; i < 5; i++) {
-        const px = Math.max(44, Math.min(WORLD_WIDTH - 44, baseX + i * 108));
+      const jitter = Math.random() < 0.5 ? -22 : 22;
+      for (const offset of [-260, -172, -86, 0, 86, 172, 260]) {
+        const px = Math.max(44, Math.min(ARENA_WIDTH - 44, wCenterX + offset + jitter));
         this.flamePillars.push({
           x: px,
           y: getBaseFloorYAt(px),
@@ -3376,7 +3908,7 @@ export class PixelBattleEngine {
     if (enraged && Math.random() < (this.lastDanceMode ? 0.36 : 0.22)) {
       const targetCenterX = Math.max(
         68,
-        Math.min(WORLD_WIDTH - 68, wCenterX + this.dFlankSide * (120 + Math.random() * 55))
+        Math.min(ARENA_WIDTH - 68, wCenterX + this.dFlankSide * (120 + Math.random() * 55))
       );
       this.dBlinkTargetX = targetCenterX - WYVERN_W / 2;
       this.dBlinkTargetY = 112 + Math.random() * 48;
@@ -3390,7 +3922,7 @@ export class PixelBattleEngine {
 
     const desiredCenterX = Math.max(
       64,
-      Math.min(WORLD_WIDTH - 64, wCenterX + this.dFlankSide * (115 + Math.random() * 55))
+      Math.min(ARENA_WIDTH - 64, wCenterX + this.dFlankSide * (115 + Math.random() * 55))
     );
     this.dVaultTargetX = desiredCenterX - WYVERN_W / 2;
     this.dAiState = 'wing_vault';
@@ -3462,7 +3994,7 @@ export class PixelBattleEngine {
       this.dFacing = dx >= 0 ? 1 : -1;
       const desiredX = Math.max(
         48,
-        Math.min(WORLD_WIDTH - WYVERN_W - 48, wCenterX + (core.x >= wCenterX ? 142 : -142) - WYVERN_W / 2)
+        Math.min(ARENA_WIDTH - WYVERN_W - 48, wCenterX + (core.x >= wCenterX ? 142 : -142) - WYVERN_W / 2)
       );
       this.dX += (desiredX - this.dX) * Math.min(1, 4.5 * dt);
       this.dY += (148 + Math.sin(this.elapsed * 9) * 4 - this.dY) * Math.min(1, 5 * dt);
@@ -3575,7 +4107,7 @@ export class PixelBattleEngine {
         this.spawnInfernalBurst(core.x, core.y, 48);
 
         for (const offset of [-58, 0, 58]) {
-          const fx = Math.max(28, Math.min(WORLD_WIDTH - 48, core.x + offset));
+          const fx = Math.max(28, Math.min(ARENA_WIDTH - 48, core.x + offset));
           this.spawnFlamePatch(fx, getBaseFloorYAt(fx), 28);
         }
 
@@ -3586,7 +4118,7 @@ export class PixelBattleEngine {
 
         this.dAiState = 'recover';
         this.dAiTimer = 0.25;
-        this.dRecoverAnchorX = Math.max(24, Math.min(WORLD_WIDTH - WYVERN_W - 24, this.dX));
+        this.dRecoverAnchorX = Math.max(24, Math.min(ARENA_WIDTH - WYVERN_W - 24, this.dX));
         this.emitHud();
       }
       return;
@@ -3604,7 +4136,7 @@ export class PixelBattleEngine {
         this.dDwellTimer = 0;
         this.triggerWingVaultOrDash(true);
       }
-      this.dX = Math.max(16, Math.min(WORLD_WIDTH - WYVERN_W - 16, this.dX));
+      this.dX = Math.max(16, Math.min(ARENA_WIDTH - WYVERN_W - 16, this.dX));
       return;
     }
 
@@ -3619,7 +4151,7 @@ export class PixelBattleEngine {
     }
 
     // Anti-Corner & Anti-Crowding Tracker
-    const nearArenaEdge = core.x < 92 || core.x > WORLD_WIDTH - 92;
+    const nearArenaEdge = core.x < 92 || core.x > ARENA_WIDTH - 92;
     const playerCrowding = absDist < 68 && Math.abs(this.wY - core.y) < 68;
     if ((nearArenaEdge && absDist < 140) || playerCrowding) {
       this.dCornerCrowdTimer += dt * (nearArenaEdge ? 1.45 : 1.0);
@@ -3815,14 +4347,14 @@ export class PixelBattleEngine {
       const spacing = this.lastDanceMode ? 124 : enraged ? 132 : 142;
       const baseAnchorX = Math.max(
         34,
-        Math.min(WORLD_WIDTH - WYVERN_W - 34, wCenterX + this.dFlankSide * spacing - WYVERN_W / 2)
+        Math.min(ARENA_WIDTH - WYVERN_W - 34, wCenterX + this.dFlankSide * spacing - WYVERN_W / 2)
       );
       // Organic figure-8 / Lissajous aerial glide so the Wyvern never freezes in space
       const figX = Math.sin(this.dGlideTime * 2.15) * (isReposition ? 54 : 42);
       const figY =
         Math.sin(this.dGlideTime * 4.3) * (isReposition ? 18 : 14) +
         Math.cos(this.dGlideTime * 1.6) * 8;
-      this.dHoverTargetX = Math.max(22, Math.min(WORLD_WIDTH - WYVERN_W - 22, baseAnchorX + figX));
+      this.dHoverTargetX = Math.max(22, Math.min(ARENA_WIDTH - WYVERN_W - 22, baseAnchorX + figX));
       this.dHoverTargetY = Math.max(82, Math.min(groundTop - 22, (isReposition ? 132 : 148) + figY));
 
       const moveRate = enraged
@@ -3870,7 +4402,7 @@ export class PixelBattleEngine {
     } else if (this.dAiState === 'p1_swoop_windup') {
       this.dFacing = dx >= 0 ? 1 : -1;
       this.dY += (96 + Math.sin(this.dGlideTime * 5) * 6 - this.dY) * Math.min(1, 7.5 * dt);
-      const leadX = Math.max(20, Math.min(WORLD_WIDTH - WYVERN_W - 20, wCenterX - this.dFacing * 125 - WYVERN_W / 2));
+      const leadX = Math.max(20, Math.min(ARENA_WIDTH - WYVERN_W - 20, wCenterX - this.dFacing * 125 - WYVERN_W / 2));
       this.dX += (leadX - this.dX) * Math.min(1, 4.4 * dt);
       this.dAiTimer -= dt;
       if (!this.dFeintDone && this.dAiTimer <= 0.25) {
@@ -3882,7 +4414,7 @@ export class PixelBattleEngine {
         this.dAiState = 'p1_swoop_dive';
         this.dAiTimer = 0.54;
         this.dSwoopHitDone = false;
-        const targetX = Math.max(20, Math.min(WORLD_WIDTH - WYVERN_W - 20, wCenterX - WYVERN_W / 2 + this.dFacing * 56));
+        const targetX = Math.max(20, Math.min(ARENA_WIDTH - WYVERN_W - 20, wCenterX - WYVERN_W / 2 + this.dFacing * 56));
         this.dVx = Math.max(-330, Math.min(330, (targetX - this.dX) * 2.6));
         this.dVy = Math.max(95, Math.min(280, (Math.min(214, this.wY - 12) - this.dY) * 2.5));
         sound.playDragonSnarl(false);
@@ -3913,7 +4445,7 @@ export class PixelBattleEngine {
       }
     } else if (this.dAiState === 'p1_tail_windup') {
       this.dFacing = dx >= 0 ? 1 : -1;
-      const whipX = Math.max(24, Math.min(WORLD_WIDTH - WYVERN_W - 24, wCenterX - this.dFacing * 50 - WYVERN_W / 2));
+      const whipX = Math.max(24, Math.min(ARENA_WIDTH - WYVERN_W - 24, wCenterX - this.dFacing * 50 - WYVERN_W / 2));
       this.dX += (whipX + Math.sin(this.dGlideTime * 6) * 8 - this.dX) * Math.min(1, 5.8 * dt);
       this.dY += (Math.min(202, this.wY - 12) + Math.cos(this.dGlideTime * 5) * 4 - this.dY) * Math.min(1, 5.8 * dt);
       this.dAiTimer -= dt;
@@ -3945,7 +4477,7 @@ export class PixelBattleEngine {
       // Drift backward & weave along sine wave while firing shards
       const driftTargetX = Math.max(
         24,
-        Math.min(WORLD_WIDTH - WYVERN_W - 24, wCenterX - this.dFacing * 165 - WYVERN_W / 2)
+        Math.min(ARENA_WIDTH - WYVERN_W - 24, wCenterX - this.dFacing * 165 - WYVERN_W / 2)
       );
       this.dX += (driftTargetX + Math.sin(this.dGlideTime * 3.2) * 18 - this.dX) * Math.min(1, 4.2 * dt);
       this.dY += (144 + Math.sin(this.dGlideTime * 4.5) * 14 - this.dY) * Math.min(1, 4.5 * dt);
@@ -4006,7 +4538,7 @@ export class PixelBattleEngine {
       this.dFacing = dx >= 0 ? 1 : -1;
       const strafeX = Math.max(
         24,
-        Math.min(WORLD_WIDTH - WYVERN_W - 24, wCenterX - this.dFacing * (isP2 ? 142 : 128) - WYVERN_W / 2)
+        Math.min(ARENA_WIDTH - WYVERN_W - 24, wCenterX - this.dFacing * (isP2 ? 142 : 128) - WYVERN_W / 2)
       );
       this.dX += (strafeX - this.dX) * Math.min(1, 4.4 * dt);
       this.dY += (138 + Math.sin(this.dGlideTime * 4.2) * 10 - this.dY) * Math.min(1, 5.0 * dt);
@@ -4064,7 +4596,7 @@ export class PixelBattleEngine {
         this.dFlameDropAccum += dt;
         if (this.dFlameDropAccum >= 0.13) {
           this.dFlameDropAccum = 0;
-          const fx = Math.max(28, Math.min(WORLD_WIDTH - 48, mouth.x + Math.cos(this.dBeamCurrentAngle) * 145));
+          const fx = Math.max(28, Math.min(ARENA_WIDTH - 48, mouth.x + Math.cos(this.dBeamCurrentAngle) * 145));
           this.spawnFlamePatch(fx, getBaseFloorYAt(fx), 26);
         }
       }
@@ -4091,7 +4623,7 @@ export class PixelBattleEngine {
     } else if (this.dAiState === 'p2_combo_windup') {
       // 1) Roll-Catch Claw Combo (Fast -> Fast -> Delayed Heavy Crush)
       this.dFacing = dx >= 0 ? 1 : -1;
-      const chaseX = Math.max(24, Math.min(WORLD_WIDTH - WYVERN_W - 24, wCenterX - this.dFacing * 54 - WYVERN_W / 2));
+      const chaseX = Math.max(24, Math.min(ARENA_WIDTH - WYVERN_W - 24, wCenterX - this.dFacing * 54 - WYVERN_W / 2));
       this.dX += (chaseX - this.dX) * Math.min(1, 7.5 * dt);
       this.dY += (Math.min(198, this.wY - 10) - this.dY) * Math.min(1, 7.5 * dt);
       this.dAiTimer -= dt;
@@ -4152,10 +4684,10 @@ export class PixelBattleEngine {
         this.dAiTimer = 0.18 / spd;
         const behindOffset = this.wFacing === 1 ? -76 : 76;
         let bx = wCenterX + behindOffset - WYVERN_W / 2;
-        if (bx < 24 || bx > WORLD_WIDTH - WYVERN_W - 24) {
+        if (bx < 24 || bx > ARENA_WIDTH - WYVERN_W - 24) {
           bx = wCenterX - behindOffset - WYVERN_W / 2;
         }
-        this.dBlinkTargetX = Math.max(24, Math.min(WORLD_WIDTH - WYVERN_W - 24, bx));
+        this.dBlinkTargetX = Math.max(24, Math.min(ARENA_WIDTH - WYVERN_W - 24, bx));
         this.dBlinkTargetY = Math.min(198, Math.max(105, this.wY - 12));
         sound.playWyvernTelegraph('blink', true);
         this.spawnInfernalBurst(core.x, core.y, 16);
@@ -4209,7 +4741,7 @@ export class PixelBattleEngine {
       this.dY += (90 + Math.cos(this.dGlideTime * 5.2) * 14 - this.dY) * Math.min(1, 5.6 * dt);
       const centerLead = Math.max(
         34,
-        Math.min(WORLD_WIDTH - WYVERN_W - 34, wCenterX + this.dFlankSide * 118 + swayX - WYVERN_W / 2)
+        Math.min(ARENA_WIDTH - WYVERN_W - 34, wCenterX + this.dFlankSide * 118 + swayX - WYVERN_W / 2)
       );
       this.dX += (centerLead - this.dX) * Math.min(1, 4.8 * dt);
       if (this.dAiTimer > 0) {
@@ -4239,7 +4771,7 @@ export class PixelBattleEngine {
     } else if (this.dAiState === 'p2_tail_windup') {
       // 5) Molten Tail Double-Whip (snap + arcing flame wave)
       this.dFacing = dx >= 0 ? 1 : -1;
-      const whipX = Math.max(24, Math.min(WORLD_WIDTH - WYVERN_W - 24, wCenterX - this.dFacing * 52 - WYVERN_W / 2));
+      const whipX = Math.max(24, Math.min(ARENA_WIDTH - WYVERN_W - 24, wCenterX - this.dFacing * 52 - WYVERN_W / 2));
       this.dX += (whipX + Math.sin(this.dGlideTime * 6) * 8 - this.dX) * Math.min(1, 6.4 * dt);
       this.dY += (Math.min(202, this.wY - 12) - this.dY) * Math.min(1, 6.4 * dt);
       this.dAiTimer -= dt;
@@ -4274,7 +4806,7 @@ export class PixelBattleEngine {
     } else if (this.dAiState === 'p2_slam_rise') {
       // 6) Infernal Slam & Erupting Flame Pillars
       this.dFacing = dx >= 0 ? 1 : -1;
-      const targetHoverX = Math.max(24, Math.min(WORLD_WIDTH - WYVERN_W - 24, wCenterX - WYVERN_W / 2));
+      const targetHoverX = Math.max(24, Math.min(ARENA_WIDTH - WYVERN_W - 24, wCenterX - WYVERN_W / 2));
       this.dX += (targetHoverX - this.dX) * Math.min(1, 7.2 * dt);
       this.dY += (88 - this.dY) * Math.min(1, 7.2 * dt);
       this.dAiTimer -= dt;
@@ -4314,7 +4846,7 @@ export class PixelBattleEngine {
         this.spawnInfernalBurst(core.x, floorHere - 4, 22);
         // Spawn 3 delayed Flame Pillars under player & flanks!
         for (const offset of [-68, 0, 68]) {
-          const px = Math.max(36, Math.min(WORLD_WIDTH - 36, wCenterX + offset));
+          const px = Math.max(36, Math.min(ARENA_WIDTH - 36, wCenterX + offset));
           this.flamePillars.push({
             x: px,
             y: getBaseFloorYAt(px),
@@ -4331,7 +4863,7 @@ export class PixelBattleEngine {
     } else if (this.dAiState === 'p2_vortex_pull') {
       // 7) Blazing Wing-Vortex & Lunging Bite (orbits gently while pulling inward)
       this.dFacing = dx >= 0 ? 1 : -1;
-      const pullDriftX = Math.max(24, Math.min(WORLD_WIDTH - WYVERN_W - 24, wCenterX - this.dFacing * 115 - WYVERN_W / 2));
+      const pullDriftX = Math.max(24, Math.min(ARENA_WIDTH - WYVERN_W - 24, wCenterX - this.dFacing * 115 - WYVERN_W / 2));
       this.dX += (pullDriftX - this.dX) * Math.min(1, 2.2 * dt);
       this.dY += (174 + Math.sin(this.dGlideTime * 6) * 8 - this.dY) * Math.min(1, 5.4 * dt);
       this.dAiTimer -= dt;
@@ -4377,7 +4909,7 @@ export class PixelBattleEngine {
     } else if (this.dAiState === 'p2_ember_orbs') {
       // 8) Hovering Ember Trap Orbs — actively strafes laterally to flank
       this.dFacing = dx >= 0 ? 1 : -1;
-      const flankX = Math.max(24, Math.min(WORLD_WIDTH - WYVERN_W - 24, wCenterX + this.dFlankSide * 135 - WYVERN_W / 2));
+      const flankX = Math.max(24, Math.min(ARENA_WIDTH - WYVERN_W - 24, wCenterX + this.dFlankSide * 135 - WYVERN_W / 2));
       this.dX += (flankX - this.dX) * Math.min(1, 4.8 * dt);
       this.dY += (134 + Math.sin(this.dGlideTime * 5) * 14 - this.dY) * Math.min(1, 5.2 * dt);
       this.dAiTimer -= dt;
@@ -4385,7 +4917,7 @@ export class PixelBattleEngine {
     } else if (this.dAiState === 'p2_spiral_windup') {
       // 9) Criss-Cross Spiral Fire Charge (2 diagonal passes)
       this.dFacing = dx >= 0 ? 1 : -1;
-      const leadX = Math.max(24, Math.min(WORLD_WIDTH - WYVERN_W - 24, wCenterX - this.dFacing * 135 - WYVERN_W / 2));
+      const leadX = Math.max(24, Math.min(ARENA_WIDTH - WYVERN_W - 24, wCenterX - this.dFacing * 135 - WYVERN_W / 2));
       this.dX += (leadX - this.dX) * Math.min(1, 5.5 * dt);
       this.dY += (104 - this.dY) * Math.min(1, 6.5 * dt);
       this.dAiTimer -= dt;
@@ -4478,7 +5010,7 @@ export class PixelBattleEngine {
       if (this.dAiTimer <= 0) {
         const side = this.dComboHitIndex % 2 === 0 ? -1 : 1;
         const bx = wCenterX + side * 66 - WYVERN_W / 2;
-        this.dBlinkTargetX = Math.max(24, Math.min(WORLD_WIDTH - WYVERN_W - 24, bx));
+        this.dBlinkTargetX = Math.max(24, Math.min(ARENA_WIDTH - WYVERN_W - 24, bx));
         this.dBlinkTargetY = Math.min(198, Math.max(106, this.wY - 12));
         this.dAiState = 'blink_fade';
         this.dAiTimer = 0.12 / spd;
@@ -4512,7 +5044,7 @@ export class PixelBattleEngine {
       this.dFacing = dx >= 0 ? 1 : -1;
       const strafeX = Math.max(
         28,
-        Math.min(WORLD_WIDTH - WYVERN_W - 28, wCenterX + this.dFlankSide * 138 - WYVERN_W / 2)
+        Math.min(ARENA_WIDTH - WYVERN_W - 28, wCenterX + this.dFlankSide * 138 - WYVERN_W / 2)
       );
       this.dX += (strafeX - this.dX) * Math.min(1, 5.2 * dt);
       this.dY += (120 + Math.sin(this.dGlideTime * 5) * 10 - this.dY) * Math.min(1, 5.5 * dt);
@@ -4603,7 +5135,7 @@ export class PixelBattleEngine {
     } else if (this.dAiState === 'ld_tailsaw_windup') {
       // 14) 360° Aerial Tail-Flame Saw
       this.dFacing = dx >= 0 ? 1 : -1;
-      const flankX = Math.max(24, Math.min(WORLD_WIDTH - WYVERN_W - 24, wCenterX + this.dFlankSide * 86 - WYVERN_W / 2));
+      const flankX = Math.max(24, Math.min(ARENA_WIDTH - WYVERN_W - 24, wCenterX + this.dFlankSide * 86 - WYVERN_W / 2));
       this.dX += (flankX - this.dX) * Math.min(1, 6.2 * dt);
       this.dY += (Math.min(185, this.wY - 12) - this.dY) * Math.min(1, 6.5 * dt);
       this.dAiTimer -= dt;
@@ -4676,8 +5208,9 @@ export class PixelBattleEngine {
     } else if (this.dAiState === 'ld_wingclap_windup') {
       // 16) Twin Magma Wing-Clap
       this.dFacing = dx >= 0 ? 1 : -1;
-      this.dX += (320 - WYVERN_W / 2 - this.dX) * Math.min(1, 5.5 * dt);
-      this.dY += (178 - this.dY) * Math.min(1, 5.5 * dt);
+      const clapTargetX = Math.max(120, Math.min(ARENA_WIDTH - 120, wCenterX)) - WYVERN_W / 2;
+      this.dX += (clapTargetX - this.dX) * Math.min(1, 5.5 * dt);
+      this.dY += (184 - this.dY) * Math.min(1, 5.5 * dt);
       this.dAiTimer -= dt;
       if (this.dAiTimer <= 0) {
         this.dAiState = 'ld_wingclap_slam';
@@ -4695,9 +5228,11 @@ export class PixelBattleEngine {
           maxLife: 0.34,
           color: '#F97316',
         });
+        const leftWaveX = Math.max(42, core.x - 240);
+        const rightWaveX = Math.min(ARENA_WIDTH - 42, core.x + 240);
         this.bossWaves.push(
-          { x: 42, y: getBaseFloorYAt(42), vx: 235 * spd, life: 1.8, fiery: true, tall: true },
-          { x: WORLD_WIDTH - 42, y: getBaseFloorYAt(WORLD_WIDTH - 42), vx: -235 * spd, life: 1.8, fiery: true, tall: true }
+          { x: leftWaveX, y: getBaseFloorYAt(leftWaveX), vx: 235 * spd, life: 1.8, fiery: true, tall: true },
+          { x: rightWaveX, y: getBaseFloorYAt(rightWaveX), vx: -235 * spd, life: 1.8, fiery: true, tall: true }
         );
         this.spawnInfernalBurst(core.x, fY - 14, 24);
       }
@@ -4710,7 +5245,7 @@ export class PixelBattleEngine {
       // 17) Relentless 3-Swoop Dive Chain
       this.dFacing = dx >= 0 ? 1 : -1;
       this.dY += (92 - this.dY) * Math.min(1, 7.2 * dt);
-      const leadX = Math.max(20, Math.min(WORLD_WIDTH - WYVERN_W - 20, wCenterX - this.dFacing * 118 - WYVERN_W / 2));
+      const leadX = Math.max(20, Math.min(ARENA_WIDTH - WYVERN_W - 20, wCenterX - this.dFacing * 118 - WYVERN_W / 2));
       this.dX += (leadX - this.dX) * Math.min(1, 6.2 * dt);
       this.dAiTimer -= dt;
       if (this.dAiTimer <= 0) {
@@ -4750,7 +5285,7 @@ export class PixelBattleEngine {
     } else if (this.dAiState === 'ld_matrix_windup') {
       // 18) Scorching Floor Eruption Matrix (strafes overhead)
       this.dFacing = dx >= 0 ? 1 : -1;
-      const strafeX = Math.max(24, Math.min(WORLD_WIDTH - WYVERN_W - 24, wCenterX + this.dFlankSide * 130 - WYVERN_W / 2));
+      const strafeX = Math.max(24, Math.min(ARENA_WIDTH - WYVERN_W - 24, wCenterX + this.dFlankSide * 130 - WYVERN_W / 2));
       this.dX += (strafeX - this.dX) * Math.min(1, 5.2 * dt);
       this.dY += (104 + Math.sin(this.dGlideTime * 5) * 10 - this.dY) * Math.min(1, 5.5 * dt);
       this.dAiTimer -= dt;
@@ -4760,7 +5295,7 @@ export class PixelBattleEngine {
       }
     } else if (this.dAiState === 'ld_matrix_hold') {
       this.dFacing = dx >= 0 ? 1 : -1;
-      const strafeX = Math.max(24, Math.min(WORLD_WIDTH - WYVERN_W - 24, wCenterX - this.dFlankSide * 125 - WYVERN_W / 2));
+      const strafeX = Math.max(24, Math.min(ARENA_WIDTH - WYVERN_W - 24, wCenterX - this.dFlankSide * 125 - WYVERN_W / 2));
       this.dX += (strafeX - this.dX) * Math.min(1, 4.2 * dt);
       this.dY += (118 + Math.cos(this.dGlideTime * 6) * 12 - this.dY) * Math.min(1, 5 * dt);
       this.dAiTimer -= dt;
@@ -4768,7 +5303,7 @@ export class PixelBattleEngine {
     } else if (this.dAiState === 'ld_phoenix_swarm') {
       // 19) Homing Phoenix Ember Swarm — agile backward glide & altitude weave
       this.dFacing = dx >= 0 ? 1 : -1;
-      const backX = Math.max(24, Math.min(WORLD_WIDTH - WYVERN_W - 24, wCenterX - this.dFacing * 158 - WYVERN_W / 2));
+      const backX = Math.max(24, Math.min(ARENA_WIDTH - WYVERN_W - 24, wCenterX - this.dFacing * 158 - WYVERN_W / 2));
       this.dX += (backX - this.dX) * Math.min(1, 5.2 * dt);
       this.dY += (128 + Math.sin(this.dGlideTime * 6) * 14 - this.dY) * Math.min(1, 5.5 * dt);
       this.dAiTimer -= dt;
@@ -4780,8 +5315,8 @@ export class PixelBattleEngine {
       if (this.dAiTimer <= 0) {
         const behindOffset = this.wFacing === 1 ? -86 : 86;
         let bx = wCenterX + behindOffset - WYVERN_W / 2;
-        if (bx < 24 || bx > WORLD_WIDTH - WYVERN_W - 24) bx = wCenterX - behindOffset - WYVERN_W / 2;
-        this.dBlinkTargetX = Math.max(24, Math.min(WORLD_WIDTH - WYVERN_W - 24, bx));
+        if (bx < 24 || bx > ARENA_WIDTH - WYVERN_W - 24) bx = wCenterX - behindOffset - WYVERN_W / 2;
+        this.dBlinkTargetX = Math.max(24, Math.min(ARENA_WIDTH - WYVERN_W - 24, bx));
         this.dBlinkTargetY = 144;
         this.dAiState = 'blink_fade';
         this.dAiTimer = 0.12 / spd;
@@ -4882,7 +5417,7 @@ export class PixelBattleEngine {
       }
     }
 
-    this.dX = Math.max(16, Math.min(WORLD_WIDTH - WYVERN_W - 16, this.dX));
+    this.dX = Math.max(16, Math.min(ARENA_WIDTH - WYVERN_W - 16, this.dX));
     if (this.dAiState !== 'ld_skyfall_rise' && this.dAiState !== 'ld_skyfall_crash') {
       this.dY = Math.max(62, Math.min(groundTop, this.dY));
     }
@@ -4906,6 +5441,7 @@ export class PixelBattleEngine {
     const dmgScale = this.lastDanceMode ? 1.32 : this.dFurious ? 1.18 : 1.0;
     for (let i = this.flamePillars.length - 1; i >= 0; i--) {
       const fp = this.flamePillars[i];
+      if (!fp) continue;
       if (fp.warnTimer > 0) {
         fp.warnTimer -= dt;
         if (fp.warnTimer <= 0) {
@@ -4922,7 +5458,7 @@ export class PixelBattleEngine {
             this.damageWarrior(Math.round(34 * dmgScale), this.wX + 16 >= fp.x ? 1 : -1, false);
           }
         }
-        if (fp.activeTimer <= 0) {
+        if (fp.activeTimer <= 0 && this.flamePillars[i] === fp) {
           this.flamePillars.splice(i, 1);
         }
       }
@@ -4933,10 +5469,12 @@ export class PixelBattleEngine {
     const dmgScale = this.lastDanceMode ? 1.32 : this.dFurious ? 1.18 : 1.0;
     for (let i = this.emberOrbs.length - 1; i >= 0; i--) {
       const orb = this.emberOrbs[i];
+      if (!orb) continue;
       orb.fuse -= dt;
       orb.x += orb.vx * dt;
       orb.y += orb.vy * dt;
       if (orb.fuse <= 0) {
+        this.emberOrbs.splice(i, 1);
         sound.playOrbDetonate();
         this.shockwaves.push({
           x: orb.x,
@@ -4951,7 +5489,6 @@ export class PixelBattleEngine {
         if (Math.hypot(this.wX + 16 - orb.x, this.wY + 13 - orb.y) <= 38) {
           this.damageWarrior(Math.round(30 * dmgScale), this.wX + 16 >= orb.x ? 1 : -1, false);
         }
-        this.emberOrbs.splice(i, 1);
       }
     }
   }
@@ -4961,9 +5498,10 @@ export class PixelBattleEngine {
     const dmgScale = this.lastDanceMode ? 1.32 : this.dFurious ? 1.18 : 1.0;
     for (let i = this.bossWaves.length - 1; i >= 0; i--) {
       const bw = this.bossWaves[i];
+      if (!bw) continue;
       bw.life -= dt;
       bw.x += bw.vx * dt;
-      if (bw.life <= 0 || bw.x < -16 || bw.x > WORLD_WIDTH + 16) {
+      if (bw.life <= 0 || bw.x < -16 || bw.x > ARENA_WIDTH + 16) {
         this.bossWaves.splice(i, 1);
         continue;
       }
@@ -5001,6 +5539,7 @@ export class PixelBattleEngine {
     const wFeetY = this.wY + WARRIOR_FEET_OFFSET;
     for (let i = this.flamePatches.length - 1; i >= 0; i--) {
       const fp = this.flamePatches[i];
+      if (!fp) continue;
       fp.life -= dt;
       if (fp.life <= 0) {
         this.flamePatches.splice(i, 1);
@@ -5051,7 +5590,7 @@ export class PixelBattleEngine {
       // Crisp 0.50–0.75s fair low-altitude punish opening after heavy attacks
       this.dAiState = 'recover';
       this.dAiTimer = Math.max(0.5, Math.min(0.76, recoverSec));
-      this.dRecoverAnchorX = Math.max(24, Math.min(WORLD_WIDTH - WYVERN_W - 24, this.dX));
+      this.dRecoverAnchorX = Math.max(24, Math.min(ARENA_WIDTH - WYVERN_W - 24, this.dX));
       return;
     }
 
@@ -5084,6 +5623,7 @@ export class PixelBattleEngine {
 
     for (let i = this.shards.length - 1; i >= 0; i--) {
       const sh = this.shards[i];
+      if (!sh) continue;
       if (!Number.isFinite(sh.x) || !Number.isFinite(sh.y) || !Number.isFinite(sh.vx) || !Number.isFinite(sh.vy)) {
         this.shards.splice(i, 1);
         continue;
@@ -5139,7 +5679,7 @@ export class PixelBattleEngine {
         continue;
       }
 
-      if (sh.life <= 0 || sh.x < -16 || sh.x > WORLD_WIDTH + 16 || sh.y > WORLD_HEIGHT + 10) {
+      if (sh.life <= 0 || sh.x < -16 || sh.x > ARENA_WIDTH + 16 || sh.y > ARENA_HEIGHT + 10) {
         this.shards.splice(i, 1);
         continue;
       }
@@ -5152,7 +5692,7 @@ export class PixelBattleEngine {
           sh.y + 4 > coreBox.y;
         if (hitCore) {
           this.shards.splice(i, 1);
-          this.applyDamageToDragon(26, true, sh.vx >= 0 ? 1 : -1, sh.x, sh.y);
+          this.applyDamageToDragon(26, true, sh.vx >= 0 ? 1 : -1, sh.x, sh.y, 'reflect');
         }
         continue;
       }
@@ -5499,7 +6039,8 @@ export class PixelBattleEngine {
     this.renderEmissiveBloom(ctx, cx, cy);
 
     // 3. Lightweight 17x17x17 3D Color Grading LUT Pass (cool shadows, warm highlights)
-    const activeLut = this.dPhase2Triggered ? this.lutInfernal : this.lutNormal;
+    const activeLut =
+      this.dPhase2Triggered && !this.dragonDefeated ? this.lutInfernal : this.lutNormal;
     this.applyColorGradingLut(ctx, activeLut);
 
     // 4. Crisp Letterbox Framing & Edge Pick-Up Indicators
@@ -5639,6 +6180,21 @@ export class PixelBattleEngine {
       eCtx.fillRect(Math.round(this.slashSmear.x) - 5, Math.round(this.slashSmear.y) - 5, 10, 10);
     }
 
+    // Emissive Dungeon Torches, Hanging Cyan/Green Lanterns, Spores, Braziers & Toxic Pools
+    if (cx + VIEW_WIDTH > 1280) {
+      renderDungeonEmissives(
+        eCtx,
+        cx,
+        cy,
+        VIEW_WIDTH,
+        VIEW_HEIGHT,
+        this.elapsed,
+        this.dragonDefeated,
+        this.dX,
+        this.dY
+      );
+    }
+
     eCtx.restore();
 
     // Soft 2-step optical downsample (480x270 -> 60x34 -> 120x68) & restrained additive composite
@@ -5651,7 +6207,7 @@ export class PixelBattleEngine {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'low';
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = this.lastDanceMode ? 0.28 : this.dPhase2Triggered ? 0.24 : 0.19;
+    ctx.globalAlpha = this.lastDanceMode ? 0.28 : this.dPhase2Triggered && !this.dragonDefeated ? 0.24 : 0.21;
     ctx.drawImage(this.bloomCanvas, 0, 0, VIEW_WIDTH, VIEW_HEIGHT);
     ctx.restore();
     ctx.imageSmoothingEnabled = false;
@@ -5677,146 +6233,199 @@ export class PixelBattleEngine {
   }
 
   private drawMistyForestBackdrop(ctx: CanvasRenderingContext2D, cx: number, cy: number): void {
-    // Cool, slightly desaturated cyan-indigo sky & mist bands for strong figure-ground separation
-    const skyBands = [
-      { y: 0, h: 38, c: '#233447' },
-      { y: 38, h: 40, c: '#30485b' },
-      { y: 78, h: 44, c: '#426070' },
-      { y: 122, h: 48, c: '#5b818c' },
-      { y: 170, h: 50, c: '#7ba6af' },
-      { y: 220, h: 50, c: '#9bc4cb' },
-    ];
-    for (const b of skyBands) {
-      ctx.fillStyle = b.c;
-      ctx.fillRect(0, b.y, VIEW_WIDTH, b.h);
-    }
+    const depthT = getDungeonDepthFactor(cx);
 
-    const farX = -Math.round(cx * 0.18);
-    const farY = -Math.round(cy * 0.12);
-    for (let x = farX % 112; x < VIEW_WIDTH + 112; x += 112) {
-      ctx.fillStyle = '#68919e';
-      ctx.fillRect(x + 14, 18 + farY, 8, 250);
-      ctx.fillRect(x + 76, 12 + farY, 6, 256);
-      ctx.fillStyle = '#739ea9';
-      ctx.fillRect(x + 42, 130 + farY, 10, 120);
-      ctx.fillRect(x + 56, 146 + farY, 8, 104);
-      ctx.fillRect(x + 40, 126 + farY, 26, 6);
-    }
+    if (depthT < 0.99) {
+      const smoldering = this.dragonDefeated;
+      const bands = smoldering
+        ? [
+            { y: 0, h: 42, c: '#2c2238' },
+            { y: 42, h: 46, c: '#3d2a3d' },
+            { y: 88, h: 46, c: '#543844' },
+            { y: 134, h: 46, c: '#6e4b4d' },
+            { y: 180, h: 46, c: '#8c655c' },
+            { y: 226, h: 44, c: '#ad8674' },
+          ]
+        : [
+            { y: 0, h: 42, c: '#233447' },
+            { y: 42, h: 46, c: '#304859' },
+            { y: 88, h: 46, c: '#426070' },
+            { y: 134, h: 46, c: '#5b818c' },
+            { y: 180, h: 46, c: '#79a4ab' },
+            { y: 226, h: 44, c: '#9bc4cb' },
+          ];
+      for (const b of bands) {
+        ctx.fillStyle = b.c;
+        ctx.fillRect(0, b.y, VIEW_WIDTH, b.h);
+      }
 
-    const midX = -Math.round(cx * 0.42);
-    const midY = -Math.round(cy * 0.28);
-    for (let x = midX % 144; x < VIEW_WIDTH + 144; x += 144) {
-      ctx.fillStyle = '#384e5e';
-      ctx.fillRect(x + 12, 0, 16, VIEW_HEIGHT);
-      ctx.fillStyle = '#466170';
-      ctx.fillRect(x + 14, 0, 4, VIEW_HEIGHT);
+      const farX = -Math.round(cx * 0.14);
+      const farY = -Math.round(cy * 0.1);
+      for (let x = farX % 112; x < VIEW_WIDTH + 112; x += 112) {
+        ctx.fillStyle = smoldering ? '#5d5369' : '#68919e';
+        ctx.fillRect(x + 14, 18 + farY, 8, 250);
+        ctx.fillRect(x + 76, 12 + farY, 6, 256);
+        ctx.fillStyle = smoldering ? '#6e5c6b' : '#739ea9';
+        ctx.fillRect(x + 42, 130 + farY, 10, 120);
+        ctx.fillRect(x + 56, 146 + farY, 8, 104);
+        ctx.fillRect(x + 40, 126 + farY, 26, 6);
+      }
 
-      ctx.fillStyle = '#4d4859';
-      ctx.fillRect(x + 92, 0, 14, VIEW_HEIGHT);
-      ctx.fillStyle = '#605a6b';
-      ctx.fillRect(x + 94, 0, 4, VIEW_HEIGHT);
-
-      ctx.fillStyle = '#4c7978';
-      ctx.fillRect(x - 6, 18 + midY, 52, 26);
-      ctx.fillRect(x + 72, 28 + midY, 56, 24);
-      ctx.fillStyle = '#62948e';
-      ctx.fillRect(x + 2, 12 + midY, 36, 18);
-      ctx.fillRect(x + 80, 22 + midY, 38, 16);
-
-      ctx.fillStyle = '#436e6b';
-      ctx.fillRect(x + 34, 42 + midY, 2, 34);
-      ctx.fillRect(x + 36, 56 + midY, 2, 24);
-      ctx.fillRect(x + 82, 50 + midY, 2, 38);
-      ctx.fillRect(x + 114, 48 + midY, 2, 28);
-    }
-  }
-
-  private drawForegroundForestRuins(ctx: CanvasRenderingContext2D, cx: number, cy: number): void {
-    const accentX = Math.round(456 + cx * 0.22);
-    const accentY = Math.round(cy * 0.1);
-    ctx.fillStyle = '#8b6866';
-    ctx.fillRect(accentX, 86 + accentY, 18, 198);
-    ctx.fillStyle = '#ad877c';
-    ctx.fillRect(accentX + 3, 86 + accentY, 6, 198);
-    ctx.fillStyle = '#624852';
-    ctx.fillRect(accentX + 14, 86 + accentY, 4, 198);
-    ctx.fillStyle = '#8b6866';
-    ctx.fillRect(accentX - 18, 108 + accentY, 20, 6);
-    ctx.fillRect(accentX + 16, 102 + accentY, 22, 6);
-    ctx.fillStyle = '#257d5a';
-    ctx.fillRect(accentX - 36, 54 + accentY, 92, 42);
-    ctx.fillStyle = '#38a671';
-    ctx.fillRect(accentX - 28, 42 + accentY, 76, 36);
-    ctx.fillStyle = '#5ecc8a';
-    ctx.fillRect(accentX - 18, 36 + accentY, 48, 20);
-    ctx.fillStyle = '#2d8f66';
-    ctx.fillRect(accentX - 24, 94 + accentY, 2, 26);
-    ctx.fillRect(accentX + 36, 94 + accentY, 2, 32);
-    ctx.fillRect(accentX + 46, 86 + accentY, 2, 22);
-
-    const bigTreeX = Math.round(14 + cx * 0.08);
-    ctx.fillStyle = '#261c2e';
-    ctx.fillRect(bigTreeX, 42, 44, 240);
-    ctx.fillStyle = '#3a2b3f';
-    ctx.fillRect(bigTreeX + 6, 42, 14, 240);
-    ctx.fillStyle = '#191124';
-    ctx.fillRect(bigTreeX + 34, 42, 10, 240);
-    ctx.fillStyle = '#261c2e';
-    ctx.fillRect(bigTreeX + 44, 118, 46, 12);
-    ctx.fillRect(bigTreeX + 76, 98, 28, 10);
-    ctx.fillRect(bigTreeX + 44, 154, 30, 8);
-    ctx.fillStyle = '#1a2e3b';
-    ctx.fillRect(bigTreeX - 20, 0, 146, 86);
-    ctx.fillStyle = '#24414f';
-    ctx.fillRect(bigTreeX - 10, 12, 124, 62);
-    ctx.fillStyle = '#2f5763';
-    ctx.fillRect(bigTreeX + 8, 22, 86, 34);
-    ctx.fillStyle = '#3b825e';
-    ctx.fillRect(bigTreeX + 54, 86, 3, 30);
-    ctx.fillRect(bigTreeX + 68, 86, 2, 44);
-    ctx.fillRect(bigTreeX + 94, 86, 3, 28);
-    ctx.fillRect(bigTreeX + 112, 74, 2, 36);
-
-    for (const m of this.forestMotes) {
-      ctx.fillStyle = m.color;
-      ctx.fillRect(Math.round(m.x), Math.round(m.y), 1, 1);
-    }
-
-    for (const plat of PLATFORMS) {
-      if (!plat.oneWay) {
-        this.drawStoneTerrace(ctx, plat.x, plat.y, plat.w);
-      } else {
-        this.drawElevatedRuinsLedge(ctx, plat.x, plat.y, plat.w);
+      const midX = -Math.round(cx * 0.42);
+      const midY = -Math.round(cy * 0.25);
+      for (let x = midX % 144; x < VIEW_WIDTH + 144; x += 144) {
+        ctx.fillStyle = smoldering ? '#33293d' : '#384e5e';
+        ctx.fillRect(x + 12, 0, 16, VIEW_HEIGHT);
+        ctx.fillRect(x + 92, 0, 14, VIEW_HEIGHT);
+        ctx.fillStyle = smoldering ? '#4a394c' : '#466170';
+        ctx.fillRect(x + 14, 0, 4, VIEW_HEIGHT);
+        ctx.fillRect(x + 94, 0, 4, VIEW_HEIGHT);
+        ctx.fillStyle = smoldering ? '#3c5454' : '#4c7978';
+        ctx.fillRect(x - 6, 18 + midY, 52, 26);
+        ctx.fillRect(x + 72, 28 + midY, 56, 24);
+        ctx.fillStyle = smoldering ? '#4d6b66' : '#62948e';
+        ctx.fillRect(x + 2, 12 + midY, 36, 18);
+        ctx.fillRect(x + 80, 22 + midY, 38, 16);
       }
     }
 
-    ctx.fillStyle = '#37324d';
-    ctx.fillRect(108, 288, 28, 26);
-    ctx.fillStyle = '#1b142b';
-    ctx.fillRect(111, 291, 22, 20);
-    ctx.fillStyle = '#6ca199';
-    ctx.fillRect(113, 293, 18, 16);
-    ctx.fillStyle = '#9bc9cc';
-    ctx.fillRect(115, 295, 14, 7);
-    ctx.fillStyle = '#231c36';
-    ctx.fillRect(121, 292, 2, 18);
-    ctx.fillRect(112, 300, 20, 2);
+    // Smoothly blend into deep cyan, teal & eerie indigo subterranean dungeon parallax
+    drawDungeonParallaxBackdrop(ctx, cx, cy, VIEW_WIDTH, VIEW_HEIGHT, this.elapsed, depthT);
+  }
 
-    ctx.fillStyle = '#37324d';
-    ctx.fillRect(580, 282, 48, 58);
-    ctx.fillStyle = '#191329';
-    ctx.fillRect(586, 288, 36, 52);
-    ctx.fillRect(592, 284, 24, 6);
-    ctx.fillStyle = '#120d1f';
-    ctx.fillRect(592, 292, 24, 48);
+  private drawForegroundForestRuins(ctx: CanvasRenderingContext2D, cx: number, cy: number): void {
+    // Draw Boss Arena Misty Forest Ruins only when viewport overlaps x < 1460
+    if (cx < 1460) {
+      const accentY = Math.round(cy * 0.1);
+      for (const baseX of [390, 910]) {
+        const accentX = Math.round(baseX + cx * 0.14);
+        ctx.fillStyle = '#8b6866';
+        ctx.fillRect(accentX, 86 + accentY, 18, 212);
+        ctx.fillStyle = '#ad877c';
+        ctx.fillRect(accentX + 3, 86 + accentY, 6, 212);
+        ctx.fillStyle = '#624852';
+        ctx.fillRect(accentX + 14, 86 + accentY, 4, 212);
+        ctx.fillStyle = '#8b6866';
+        ctx.fillRect(accentX - 18, 108 + accentY, 20, 6);
+        ctx.fillRect(accentX + 16, 102 + accentY, 22, 6);
+        ctx.fillStyle = '#257d5a';
+        ctx.fillRect(accentX - 36, 54 + accentY, 92, 42);
+        ctx.fillStyle = '#38a671';
+        ctx.fillRect(accentX - 28, 42 + accentY, 76, 36);
+        ctx.fillStyle = '#5ecc8a';
+        ctx.fillRect(accentX - 18, 36 + accentY, 48, 20);
+        ctx.fillStyle = '#2d8f66';
+        ctx.fillRect(accentX - 24, 94 + accentY, 2, 26);
+        ctx.fillRect(accentX + 36, 94 + accentY, 2, 32);
+        ctx.fillRect(accentX + 46, 86 + accentY, 2, 22);
+      }
 
-    this.drawMossyBoulder(ctx, 344, 188);
+      for (const treeBaseX of [14, 1210]) {
+        const bigTreeX = Math.round(treeBaseX + cx * 0.06);
+        const mirror = treeBaseX > 600 ? -1 : 1;
+        ctx.fillStyle = '#261c2e';
+        ctx.fillRect(bigTreeX, 42, 44, 250);
+        ctx.fillStyle = '#3a2b3f';
+        ctx.fillRect(bigTreeX + (mirror === 1 ? 6 : 24), 42, 14, 250);
+        ctx.fillStyle = '#191124';
+        ctx.fillRect(bigTreeX + (mirror === 1 ? 34 : 0), 42, 10, 250);
+        ctx.fillStyle = '#261c2e';
+        ctx.fillRect(bigTreeX + (mirror === 1 ? 44 : -46), 118, 46, 12);
+        ctx.fillRect(bigTreeX + (mirror === 1 ? 76 : -60), 98, 28, 10);
+        ctx.fillRect(bigTreeX + (mirror === 1 ? 44 : -30), 154, 30, 8);
+        ctx.fillStyle = '#1a2e3b';
+        ctx.fillRect(bigTreeX - 20, 0, 146, 86);
+        ctx.fillStyle = '#24414f';
+        ctx.fillRect(bigTreeX - 10, 12, 124, 62);
+        ctx.fillStyle = '#2f5763';
+        ctx.fillRect(bigTreeX + 8, 22, 86, 34);
+        ctx.fillStyle = '#3b825e';
+        ctx.fillRect(bigTreeX + 54, 86, 3, 30);
+        ctx.fillRect(bigTreeX + 68, 86, 2, 44);
+        ctx.fillRect(bigTreeX + 94, 86, 3, 28);
+        ctx.fillRect(bigTreeX + 112, 74, 2, 36);
+      }
 
-    this.drawMushroom(ctx, 188, 274);
-    this.drawMushroom(ctx, 206, 278);
-    this.drawMushroom(ctx, 490, 278);
-    this.drawMushroom(ctx, 512, 272);
-    this.drawMushroom(ctx, 336, 188);
+      for (const m of this.forestMotes) {
+        ctx.fillStyle = m.color;
+        ctx.fillRect(Math.round(m.x), Math.round(m.y), 1, 1);
+      }
+
+      for (const plat of PLATFORMS) {
+        if (!plat.oneWay) {
+          this.drawStoneTerrace(ctx, plat.x, plat.y, plat.w);
+        } else {
+          this.drawElevatedRuinsLedge(ctx, plat.x, plat.y, plat.w);
+        }
+      }
+
+      // Sanctuary ruin windows embedded in lower masonry terraces
+      for (const winPos of [
+        { x: 142, y: 298 },
+        { x: 666, y: 306 },
+        { x: 1180, y: 294 },
+      ]) {
+        ctx.fillStyle = '#37324d';
+        ctx.fillRect(winPos.x, winPos.y, 28, 26);
+        ctx.fillStyle = '#1b142b';
+        ctx.fillRect(winPos.x + 3, winPos.y + 3, 22, 20);
+        ctx.fillStyle = '#6ca199';
+        ctx.fillRect(winPos.x + 5, winPos.y + 5, 18, 16);
+        ctx.fillStyle = '#9bc9cc';
+        ctx.fillRect(winPos.x + 7, winPos.y + 7, 14, 7);
+        ctx.fillStyle = '#231c36';
+        ctx.fillRect(winPos.x + 13, winPos.y + 4, 2, 18);
+        ctx.fillRect(winPos.x + 4, winPos.y + 12, 20, 2);
+      }
+
+      // Sunken temple archways along the sanctuary floor masonry
+      for (const archPos of [
+        { x: 344, y: 296 },
+        { x: 960, y: 294 },
+      ]) {
+        ctx.fillStyle = '#37324d';
+        ctx.fillRect(archPos.x, archPos.y, 48, 84);
+        ctx.fillStyle = '#191329';
+        ctx.fillRect(archPos.x + 6, archPos.y + 6, 36, 78);
+        ctx.fillRect(archPos.x + 12, archPos.y + 2, 24, 6);
+        ctx.fillStyle = '#120d1f';
+        ctx.fillRect(archPos.x + 12, archPos.y + 10, 24, 74);
+      }
+
+      this.drawMossyBoulder(ctx, 354, 192);
+      this.drawMossyBoulder(ctx, 668, 162);
+      this.drawMossyBoulder(ctx, 978, 190);
+
+      this.drawMushroom(ctx, 188, 282);
+      this.drawMushroom(ctx, 248, 288);
+      this.drawMushroom(ctx, 486, 288);
+      this.drawMushroom(ctx, 514, 292);
+      this.drawMushroom(ctx, 646, 162);
+      this.drawMushroom(ctx, 846, 292);
+      this.drawMushroom(ctx, 874, 286);
+      this.drawMushroom(ctx, 1094, 286);
+      this.drawMushroom(ctx, 1124, 278);
+      this.drawMushroom(ctx, 344, 192);
+      this.drawMushroom(ctx, 968, 190);
+
+      if (this.dragonDefeated) {
+        drawDungeonSmolderingArena(ctx, cx, cy, VIEW_WIDTH, VIEW_HEIGHT, this.elapsed, this.dX, this.dY);
+      }
+    }
+
+    // Seamless Transition Bridge, Rocky Tunnel, Winding Steps & Colossal Subterranean Dungeon (x >= 1340)
+    if (cx + VIEW_WIDTH >= 1320) {
+      drawDungeonWorld(
+        ctx,
+        cx,
+        cy,
+        VIEW_WIDTH,
+        VIEW_HEIGHT,
+        this.elapsed,
+        this.dragonDefeated,
+        this.elevators
+      );
+    }
 
     for (const s of this.splats) {
       ctx.fillStyle = s.color;
@@ -5825,7 +6434,7 @@ export class PixelBattleEngine {
   }
 
   private drawStoneTerrace(ctx: CanvasRenderingContext2D, x: number, y: number, w: number): void {
-    const h = WORLD_HEIGHT - y;
+    const h = Math.max(ARENA_HEIGHT - y, 240);
     ctx.fillStyle = '#221c33';
     ctx.fillRect(x, y, w, h);
 
@@ -5833,6 +6442,7 @@ export class PixelBattleEngine {
     for (let bx = x + 12; bx < x + w - 12; bx += 24) {
       ctx.fillRect(bx, y + 14, 14, 6);
       ctx.fillRect(bx - 6, y + 28, 16, 6);
+      ctx.fillRect(bx + 2, y + 44, 14, 6);
     }
 
     ctx.fillStyle = '#37324d';
@@ -5883,10 +6493,10 @@ export class PixelBattleEngine {
     ctx.fillStyle = '#47c765';
     ctx.fillRect(x, y - 1, w, 2);
     ctx.fillStyle = '#a2f285';
-    for (let gx = x + 3; gx < x + w - 4; gx += 8) {
-      ctx.fillRect(gx, y - 1, 4, 1);
-      if (gx % 3 === 0) {
-        ctx.fillRect(gx + 2, y - 3, 1, 2);
+    for (let gx = x + 4; gx < x + w - 4; gx += 9) {
+      ctx.fillRect(gx, y - 1, 3, 1);
+      if ((gx * 5) % 7 === 0) {
+        ctx.fillRect(gx + 1, y - 2, 1, 1);
       }
     }
   }
@@ -6020,10 +6630,28 @@ export class PixelBattleEngine {
   private findSurfaceBelowWarrior(): number {
     const feetX = this.wX + 16;
     const feetY = this.wY + WARRIOR_FEET_OFFSET;
-    let bestY = getBaseFloorYAt(feetX);
+    let bestY = this.dragonDefeated && feetX > 1360 ? WORLD_HEIGHT : getBaseFloorYAt(feetX);
     for (const plat of PLATFORMS) {
       if (feetX >= plat.x && feetX <= plat.x + plat.w && plat.y >= feetY - 2) {
         if (plat.y < bestY) bestY = plat.y;
+      }
+    }
+    if (this.dragonDefeated) {
+      for (const blk of DUNGEON_SOLID_BLOCKS) {
+        if (feetX >= blk.x && feetX <= blk.x + blk.w && blk.y >= feetY - 2) {
+          if (blk.y < bestY) bestY = blk.y;
+        }
+      }
+      for (const plat of DUNGEON_PLATFORMS) {
+        if (feetX >= plat.x && feetX <= plat.x + plat.w) {
+          const sy = plat.y + getBridgeSagAt(plat, feetX);
+          if (sy >= feetY - 2 && sy < bestY) bestY = sy;
+        }
+      }
+      for (const el of this.elevators) {
+        if (feetX >= el.x && feetX <= el.x + el.w && el.y >= feetY - 2) {
+          if (el.y < bestY) bestY = el.y;
+        }
       }
     }
     return bestY;

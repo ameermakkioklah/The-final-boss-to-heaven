@@ -1,4 +1,22 @@
-import type { WeaponType } from './types';
+import type { SuperSkillType, WeaponType } from './types';
+
+export type DragonHitSource =
+  | 'melee'
+  | 'slash_wave'
+  | 'lightning'
+  | 'slam'
+  | 'parry'
+  | 'reflect'
+  | 'skill_aoe';
+
+export interface DragonHitLayerOptions {
+  isCrit: boolean;
+  comboStep: number;
+  awakened: boolean;
+  stunned: boolean;
+  phase2: boolean;
+  source?: DragonHitSource;
+}
 
 class RealisticBattleAudioEngine {
   private ctx: AudioContext | null = null;
@@ -92,7 +110,8 @@ class RealisticBattleAudioEngine {
   public playComboSlash(
     comboStep: number,
     isCrit = false,
-    weapon: WeaponType = 'broadsword'
+    weapon: WeaponType = 'broadsword',
+    buffedElement: 'blade' | 'fire' | null = null
   ): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -170,6 +189,12 @@ class RealisticBattleAudioEngine {
 
     if (isCrit) {
       playSteelRing(1820, 0.15, 0.045);
+    }
+
+    if (buffedElement === 'blade') {
+      playAirWhoosh(0.01, 'bandpass', 2400, 950, 2.4, 0.075, 0.09);
+    } else if (buffedElement === 'fire') {
+      playAirWhoosh(0.01, 'bandpass', 760, 1450, 1.3, 0.085, 0.11);
     }
   }
 
@@ -290,7 +315,249 @@ class RealisticBattleAudioEngine {
     });
   }
 
-  public playDiveSlam(): void {
+  public playDragonHitImpactLayer(opts: DragonHitLayerOptions): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const jitter = 0.92 + Math.random() * 0.16;
+    const noiseBuf = this.getNoiseBuffer(ctx);
+    const source: DragonHitSource = opts.source ?? 'melee';
+    const critScale = opts.isCrit ? 1.25 : 1.0;
+
+    // Layer 1: Tactile dragon scale crunch & obsidian armor snap on every hit
+    const scaleSrc = ctx.createBufferSource();
+    scaleSrc.buffer = noiseBuf;
+    const scaleBp = ctx.createBiquadFilter();
+    scaleBp.type = 'bandpass';
+    scaleBp.Q.value = 2.1;
+    scaleBp.frequency.setValueAtTime((opts.phase2 ? 1950 : 1680) * jitter, now);
+    scaleBp.frequency.exponentialRampToValueAtTime(520, now + 0.075);
+    const scaleGain = ctx.createGain();
+    scaleGain.gain.setValueAtTime(Math.min(0.18, 0.115 * critScale), now);
+    scaleGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+    scaleSrc.connect(scaleBp);
+    scaleBp.connect(scaleGain);
+    scaleGain.connect(ctx.destination);
+    scaleSrc.start(now, Math.random() * 0.4, 0.09);
+
+    const crackSrc = ctx.createBufferSource();
+    crackSrc.buffer = noiseBuf;
+    const crackHp = ctx.createBiquadFilter();
+    crackHp.type = 'highpass';
+    crackHp.frequency.setValueAtTime(2900 * jitter, now);
+    const crackGain = ctx.createGain();
+    crackGain.gain.setValueAtTime(Math.min(0.14, 0.085 * critScale), now);
+    crackGain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+    crackSrc.connect(crackHp);
+    crackHp.connect(crackGain);
+    crackGain.connect(ctx.destination);
+    crackSrc.start(now, Math.random() * 0.35, 0.055);
+
+    // Non-melee projectiles get their own focused body punch
+    if (source === 'slash_wave' || source === 'reflect') {
+      const punch = ctx.createOscillator();
+      const punchGain = ctx.createGain();
+      punch.type = 'sine';
+      punch.frequency.setValueAtTime(172 * jitter, now);
+      punch.frequency.exponentialRampToValueAtTime(42, now + 0.12);
+      punchGain.gain.setValueAtTime(0.16, now);
+      punchGain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+      punch.connect(punchGain);
+      punchGain.connect(ctx.destination);
+      punch.start(now);
+      punch.stop(now + 0.14);
+    }
+
+    if (source === 'slash_wave') {
+      const cleaveSrc = ctx.createBufferSource();
+      cleaveSrc.buffer = noiseBuf;
+      const cleaveBp = ctx.createBiquadFilter();
+      cleaveBp.type = 'bandpass';
+      cleaveBp.Q.value = 2.4;
+      cleaveBp.frequency.setValueAtTime(2200 * jitter, now);
+      cleaveBp.frequency.exponentialRampToValueAtTime(660, now + 0.11);
+      const cleaveGain = ctx.createGain();
+      cleaveGain.gain.setValueAtTime(0.13, now);
+      cleaveGain.gain.exponentialRampToValueAtTime(0.001, now + 0.115);
+      cleaveSrc.connect(cleaveBp);
+      cleaveBp.connect(cleaveGain);
+      cleaveGain.connect(ctx.destination);
+      cleaveSrc.start(now, 0.12, 0.125);
+    } else if (source === 'reflect') {
+      [1960, 2780].forEach((f, idx) => {
+        const shard = ctx.createOscillator();
+        const sGain = ctx.createGain();
+        shard.type = 'triangle';
+        shard.frequency.setValueAtTime(f * jitter, now);
+        shard.frequency.exponentialRampToValueAtTime(f * 0.72, now + 0.13);
+        sGain.gain.setValueAtTime(0.075 / (idx + 1), now);
+        sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+        shard.connect(sGain);
+        sGain.connect(ctx.destination);
+        shard.start(now);
+        shard.stop(now + 0.15);
+      });
+    }
+
+    // Layer 2: Explosive critical strike sub-shock & steel harmonic flash
+    if (opts.isCrit) {
+      const sub = ctx.createOscillator();
+      const subGain = ctx.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(104 * jitter, now);
+      sub.frequency.exponentialRampToValueAtTime(32, now + 0.17);
+      subGain.gain.setValueAtTime(0.19, now);
+      subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      sub.connect(subGain);
+      subGain.connect(ctx.destination);
+      sub.start(now);
+      sub.stop(now + 0.19);
+
+      [1580, 2370].forEach((f, idx) => {
+        const ring = ctx.createOscillator();
+        const rGain = ctx.createGain();
+        ring.type = idx === 0 ? 'triangle' : 'sine';
+        ring.frequency.setValueAtTime(f * jitter, now);
+        ring.frequency.exponentialRampToValueAtTime(f * 0.88, now + 0.15);
+        rGain.gain.setValueAtTime(idx === 0 ? 0.065 : 0.04, now);
+        rGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        ring.connect(rGain);
+        rGain.connect(ctx.destination);
+        ring.start(now);
+        ring.stop(now + 0.17);
+      });
+    }
+
+    // Layer 3: Combo-3 finisher kinetic weight
+    if (source === 'melee' && opts.comboStep === 3) {
+      const fin = ctx.createOscillator();
+      const finGain = ctx.createGain();
+      fin.type = 'triangle';
+      fin.frequency.setValueAtTime(142 * jitter, now);
+      fin.frequency.exponentialRampToValueAtTime(38, now + 0.16);
+      finGain.gain.setValueAtTime(0.14, now);
+      finGain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+      fin.connect(finGain);
+      finGain.connect(ctx.destination);
+      fin.start(now);
+      fin.stop(now + 0.18);
+    }
+
+    // Layer 4: Awakened Solar-Flame sear on dragon flesh
+    if (opts.awakened) {
+      const searSrc = ctx.createBufferSource();
+      searSrc.buffer = noiseBuf;
+      const searBp = ctx.createBiquadFilter();
+      searBp.type = 'bandpass';
+      searBp.Q.value = 1.2;
+      searBp.frequency.setValueAtTime(920 * jitter, now);
+      searBp.frequency.exponentialRampToValueAtTime(2450, now + 0.13);
+      const searGain = ctx.createGain();
+      searGain.gain.setValueAtTime(0.105, now);
+      searGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      searSrc.connect(searBp);
+      searBp.connect(searGain);
+      searGain.connect(ctx.destination);
+      searSrc.start(now, 0.25, 0.15);
+    }
+
+    // Layer 5: Stunned guard-break resonance
+    if (opts.stunned) {
+      const stunOsc = ctx.createOscillator();
+      const stunGain = ctx.createGain();
+      stunOsc.type = 'triangle';
+      stunOsc.frequency.setValueAtTime(760 * jitter, now);
+      stunOsc.frequency.exponentialRampToValueAtTime(280, now + 0.16);
+      stunGain.gain.setValueAtTime(0.085, now);
+      stunGain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+      stunOsc.connect(stunGain);
+      stunGain.connect(ctx.destination);
+      stunOsc.start(now);
+      stunOsc.stop(now + 0.18);
+    }
+  }
+
+  public playParryRaise(parryNova = false): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(940, now + 0.055);
+    gain.gain.setValueAtTime(0.065, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.08);
+
+    if (parryNova) {
+      [880, 1320].forEach((f, idx) => {
+        const aura = ctx.createOscillator();
+        const aGain = ctx.createGain();
+        aura.type = 'sine';
+        aura.frequency.setValueAtTime(f, now);
+        aGain.gain.setValueAtTime(0.045 / (idx + 1), now);
+        aGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+        aura.connect(aGain);
+        aGain.connect(ctx.destination);
+        aura.start(now);
+        aura.stop(now + 0.15);
+      });
+    }
+  }
+
+  public playParryNovaExplosion(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const noiseBuf = this.getNoiseBuffer(ctx);
+
+    const boom = ctx.createOscillator();
+    const bGain = ctx.createGain();
+    boom.type = 'sine';
+    boom.frequency.setValueAtTime(135, now);
+    boom.frequency.exponentialRampToValueAtTime(32, now + 0.32);
+    bGain.gain.setValueAtTime(0.24, now);
+    bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    boom.connect(bGain);
+    bGain.connect(ctx.destination);
+    boom.start(now);
+    boom.stop(now + 0.35);
+
+    [987.77, 1479.98, 1975.53].forEach((f, idx) => {
+      const chime = ctx.createOscillator();
+      const cGain = ctx.createGain();
+      chime.type = idx === 0 ? 'triangle' : 'sine';
+      chime.frequency.setValueAtTime(f, now);
+      chime.frequency.exponentialRampToValueAtTime(f * 1.08, now + 0.24);
+      cGain.gain.setValueAtTime(0.075 / (idx + 1), now);
+      cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      chime.connect(cGain);
+      cGain.connect(ctx.destination);
+      chime.start(now);
+      chime.stop(now + 0.3);
+    });
+
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 1.4;
+    bp.frequency.setValueAtTime(1950, now);
+    bp.frequency.exponentialRampToValueAtTime(420, now + 0.25);
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.18, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    src.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(ctx.destination);
+    src.start(now, 0.08, 0.28);
+  }
+
+  public playDiveSlam(meteor = false): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -299,27 +566,43 @@ class RealisticBattleAudioEngine {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(160, now);
-    osc.frequency.exponentialRampToValueAtTime(34, now + 0.26);
-    gain.gain.setValueAtTime(0.22, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
+    osc.frequency.setValueAtTime(meteor ? 120 : 160, now);
+    osc.frequency.exponentialRampToValueAtTime(meteor ? 24 : 34, now + (meteor ? 0.38 : 0.26));
+    gain.gain.setValueAtTime(meteor ? 0.27 : 0.22, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + (meteor ? 0.4 : 0.27));
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.28);
+    osc.stop(now + (meteor ? 0.42 : 0.28));
 
     const src = ctx.createBufferSource();
     src.buffer = noiseBuf;
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(750, now);
+    lp.frequency.setValueAtTime(meteor ? 1650 : 750, now);
+    if (meteor) lp.frequency.exponentialRampToValueAtTime(200, now + 0.38);
     const nGain = ctx.createGain();
-    nGain.gain.setValueAtTime(0.16, now);
-    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    nGain.gain.setValueAtTime(meteor ? 0.24 : 0.16, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + (meteor ? 0.4 : 0.2));
     src.connect(lp);
     lp.connect(nGain);
     nGain.connect(ctx.destination);
-    src.start(now, 0, 0.22);
+    src.start(now, 0, meteor ? 0.42 : 0.22);
+
+    if (meteor) {
+      const emberSrc = ctx.createBufferSource();
+      emberSrc.buffer = noiseBuf;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(2350, now);
+      const eGain = ctx.createGain();
+      eGain.gain.setValueAtTime(0.12, now);
+      eGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+      emberSrc.connect(hp);
+      hp.connect(eGain);
+      eGain.connect(ctx.destination);
+      emberSrc.start(now, 0.2, 0.32);
+    }
   }
 
   public playHealChime(): void {
@@ -399,6 +682,246 @@ class RealisticBattleAudioEngine {
     });
   }
 
+  public playSuperSkillActivate(skill: SuperSkillType): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const noiseBuf = this.getNoiseBuffer(ctx);
+
+    if (skill === 'lightning_dash') {
+      // Rising electric capacitor surge + crackling static snap
+      [587.33, 880, 1174.66, 1760].forEach((f, idx) => {
+        const t0 = now + idx * 0.036;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(f, t0);
+        osc.frequency.exponentialRampToValueAtTime(f * 1.06, t0 + 0.16);
+        g.gain.setValueAtTime(0.08, t0);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.18);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.2);
+      });
+
+      const zap = ctx.createOscillator();
+      const zBp = ctx.createBiquadFilter();
+      const zGain = ctx.createGain();
+      zap.type = 'sawtooth';
+      zap.frequency.setValueAtTime(320, now);
+      zap.frequency.exponentialRampToValueAtTime(1620, now + 0.22);
+      zBp.type = 'bandpass';
+      zBp.Q.value = 2.0;
+      zBp.frequency.setValueAtTime(1100, now);
+      zGain.gain.setValueAtTime(0.11, now);
+      zGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      zap.connect(zBp);
+      zBp.connect(zGain);
+      zGain.connect(ctx.destination);
+      zap.start(now);
+      zap.stop(now + 0.25);
+
+      const crackle = ctx.createBufferSource();
+      crackle.buffer = noiseBuf;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(2700, now);
+      const cGain = ctx.createGain();
+      cGain.gain.setValueAtTime(0.13, now);
+      cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      crackle.connect(hp);
+      hp.connect(cGain);
+      cGain.connect(ctx.destination);
+      crackle.start(now, 0.1, 0.24);
+    } else if (skill === 'meteor_slam') {
+      // Magma shockwave detonation + fiery ignition chord
+      [392, 587.33, 783.99, 1046.5].forEach((f, idx) => {
+        const t0 = now + idx * 0.04;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, t0);
+        g.gain.setValueAtTime(0.085, t0);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.22);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.24);
+      });
+
+      const sub = ctx.createOscillator();
+      const sGain = ctx.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(145, now);
+      sub.frequency.exponentialRampToValueAtTime(32, now + 0.34);
+      sGain.gain.setValueAtTime(0.24, now);
+      sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+      sub.connect(sGain);
+      sGain.connect(ctx.destination);
+      sub.start(now);
+      sub.stop(now + 0.38);
+
+      const blast = ctx.createBufferSource();
+      blast.buffer = noiseBuf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 0.9;
+      bp.frequency.setValueAtTime(360, now);
+      bp.frequency.exponentialRampToValueAtTime(1480, now + 0.12);
+      bp.frequency.exponentialRampToValueAtTime(260, now + 0.36);
+      const bGain = ctx.createGain();
+      bGain.gain.setValueAtTime(0.21, now);
+      bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+      blast.connect(bp);
+      bp.connect(bGain);
+      bGain.connect(ctx.destination);
+      blast.start(now, 0.05, 0.4);
+    } else if (skill === 'parry_nova') {
+      // Golden radiant aegis barrier activation
+      [523.25, 659.25, 783.99, 1174.66].forEach((f, idx) => {
+        const t0 = now + idx * 0.042;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = idx === 3 ? 'sine' : 'triangle';
+        osc.frequency.setValueAtTime(f, t0);
+        g.gain.setValueAtTime(0.09, t0);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.32);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.34);
+      });
+
+      const hum = ctx.createOscillator();
+      const hGain = ctx.createGain();
+      hum.type = 'sine';
+      hum.frequency.setValueAtTime(220, now);
+      hum.frequency.exponentialRampToValueAtTime(330, now + 0.28);
+      hGain.gain.setValueAtTime(0.11, now);
+      hGain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+      hum.connect(hGain);
+      hGain.connect(ctx.destination);
+      hum.start(now);
+      hum.stop(now + 0.34);
+    } else {
+      // blade_flurry: Triple steel-sing burst + supersonic wind vortex
+      [1380, 1740, 2240].forEach((f, idx) => {
+        const t0 = now + idx * 0.045;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, t0);
+        osc.frequency.exponentialRampToValueAtTime(f * 0.82, t0 + 0.16);
+        g.gain.setValueAtTime(0.07, t0);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.18);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.19);
+      });
+
+      const swirl = ctx.createBufferSource();
+      swirl.buffer = noiseBuf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 1.8;
+      bp.frequency.setValueAtTime(1850, now);
+      bp.frequency.exponentialRampToValueAtTime(720, now + 0.24);
+      const sGain = ctx.createGain();
+      sGain.gain.setValueAtTime(0.16, now);
+      sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      swirl.connect(bp);
+      bp.connect(sGain);
+      sGain.connect(ctx.destination);
+      swirl.start(now, 0.15, 0.28);
+    }
+  }
+
+  public playSlashWaveLaunch(kind: 'blade' | 'fire', burstCount = 1): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const noiseBuf = this.getNoiseBuffer(ctx);
+    const volScale = burstCount > 1 ? 0.72 : 1.0;
+
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = kind === 'blade' ? 2.6 : 1.3;
+    bp.frequency.setValueAtTime(kind === 'blade' ? 2100 : 880, now);
+    bp.frequency.exponentialRampToValueAtTime(kind === 'blade' ? 620 : 340, now + 0.13);
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.11 * volScale, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    src.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(ctx.destination);
+    src.start(now, Math.random() * 0.3, 0.15);
+
+    const osc = ctx.createOscillator();
+    const oGain = ctx.createGain();
+    osc.type = kind === 'blade' ? 'sine' : 'triangle';
+    osc.frequency.setValueAtTime(kind === 'blade' ? 1480 : 620, now);
+    osc.frequency.exponentialRampToValueAtTime(kind === 'blade' ? 840 : 280, now + 0.11);
+    oGain.gain.setValueAtTime(0.048 * volScale, now);
+    oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    osc.connect(oGain);
+    oGain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.13);
+  }
+
+  public playLightningDashImpact(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const noiseBuf = this.getNoiseBuffer(ctx);
+
+    const arc = ctx.createOscillator();
+    const arcBp = ctx.createBiquadFilter();
+    const arcGain = ctx.createGain();
+    arc.type = 'sawtooth';
+    arc.frequency.setValueAtTime(1760, now);
+    arc.frequency.exponentialRampToValueAtTime(220, now + 0.18);
+    arcBp.type = 'bandpass';
+    arcBp.Q.value = 1.6;
+    arcBp.frequency.setValueAtTime(1400, now);
+    arcGain.gain.setValueAtTime(0.14, now);
+    arcGain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+    arc.connect(arcBp);
+    arcBp.connect(arcGain);
+    arcGain.connect(ctx.destination);
+    arc.start(now);
+    arc.stop(now + 0.2);
+
+    const sub = ctx.createOscillator();
+    const sGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(124, now);
+    sub.frequency.exponentialRampToValueAtTime(34, now + 0.24);
+    sGain.gain.setValueAtTime(0.21, now);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    sub.connect(sGain);
+    sGain.connect(ctx.destination);
+    sub.start(now);
+    sub.stop(now + 0.27);
+
+    const snap = ctx.createBufferSource();
+    snap.buffer = noiseBuf;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(2200, now);
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.16, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    snap.connect(hp);
+    hp.connect(nGain);
+    nGain.connect(ctx.destination);
+    snap.start(now, 0.05, 0.2);
+  }
+
   public playThunderStrike(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -411,12 +934,24 @@ class RealisticBattleAudioEngine {
     filter.frequency.setValueAtTime(1600, now);
     filter.frequency.exponentialRampToValueAtTime(110, now + 0.34);
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.22, now);
+    gain.gain.setValueAtTime(0.21, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
     src.connect(filter);
     filter.connect(gain);
     gain.connect(ctx.destination);
     src.start(now, 0, 0.36);
+
+    const boom = ctx.createOscillator();
+    const bGain = ctx.createGain();
+    boom.type = 'sine';
+    boom.frequency.setValueAtTime(115, now);
+    boom.frequency.exponentialRampToValueAtTime(30, now + 0.28);
+    bGain.gain.setValueAtTime(0.18, now);
+    bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+    boom.connect(bGain);
+    bGain.connect(ctx.destination);
+    boom.start(now);
+    boom.stop(now + 0.31);
   }
 
   // Fierce, guttural beast snarl with saturated vocal cord modulation
@@ -1331,7 +1866,7 @@ class RealisticBattleAudioEngine {
     osc.stop(now + 0.1);
   }
 
-  public playDash(): void {
+  public playDash(lightning = false): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -1352,6 +1887,25 @@ class RealisticBattleAudioEngine {
     filter.connect(nGain);
     nGain.connect(ctx.destination);
     noise.start(now, 0.2, 0.11);
+
+    if (lightning) {
+      const zap = ctx.createOscillator();
+      const zGain = ctx.createGain();
+      zap.type = 'sawtooth';
+      zap.frequency.setValueAtTime(980, now);
+      zap.frequency.exponentialRampToValueAtTime(280, now + 0.11);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.Q.value = 1.8;
+      bp.frequency.setValueAtTime(1250, now);
+      zGain.gain.setValueAtTime(0.085, now);
+      zGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      zap.connect(bp);
+      bp.connect(zGain);
+      zGain.connect(ctx.destination);
+      zap.start(now);
+      zap.stop(now + 0.13);
+    }
   }
 
   public playVictory(): void {

@@ -91,6 +91,9 @@ export interface HudSnapshot {
   dragonPhase2: boolean;
   dragonFurious: boolean;
   dragonTransforming: boolean;
+  dragonDefeated: boolean;
+  inDungeon: boolean;
+  nearOverlookShrine: boolean;
   lastDanceCinematic: boolean;
   lastDanceBannerActive: boolean;
   lastDanceMode: boolean;
