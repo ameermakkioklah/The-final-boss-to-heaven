@@ -163,32 +163,38 @@ class RealisticBattleAudioEngine {
     };
 
     if (weapon === 'daggers') {
-      // Rapid twin-blade double slash
-      playAirWhoosh(0, 'highpass', 2200, 3800, 1.5, 0.12, 0.065);
-      playAirWhoosh(0.04, 'highpass', 2500, 4200, 1.8, 0.11, 0.065);
-      playSteelRing(1950, 0.08, 0.032);
+      // Ultra-crisp high-pitched twin razor-flick whoosh
+      playAirWhoosh(0, 'highpass', 2600, 4600, 1.9, 0.13, 0.055);
+      playAirWhoosh(0.032, 'highpass', 3000, 5200, 2.2, 0.12, 0.055);
+      playSteelRing(2480, 0.075, 0.038);
     } else if (weapon === 'katana') {
-      // Razor steel sing + slicing air whistle
-      playAirWhoosh(0, 'bandpass', 2600, 1150, 3.2, 0.14, 0.105);
-      playSteelRing(1560, 0.14, 0.048);
+      // Razor-sharp singing high-steel draw-cut + slicing air whistle
+      playAirWhoosh(0, 'bandpass', 3100, 1300, 3.8, 0.145, 0.095);
+      playSteelRing(1840, 0.15, 0.058);
     } else if (weapon === 'spear') {
-      // Crisp piercing thrust whistle
-      playAirWhoosh(0, 'bandpass', 1500, 2700, 2.8, 0.13, 0.095);
+      // Crisp piercing lance snap + whistling thrust
+      playAirWhoosh(0, 'bandpass', 1650, 3200, 3.4, 0.15, 0.09);
+      playAirWhoosh(0.02, 'highpass', 2400, 3600, 1.6, 0.08, 0.06);
+      playSteelRing(1420, 0.08, 0.028);
     } else if (weapon === 'axe') {
-      // Heavy, deep air cleave
-      playAirWhoosh(0, 'bandpass', 580, 180, 1.1, 0.18, 0.17);
+      // Deep heavy cleaving roar + low metallic wind-cut + bass heave
+      playAirWhoosh(0, 'bandpass', 460, 145, 1.35, 0.23, 0.21);
+      playAirWhoosh(0.03, 'lowpass', 340, 110, 0.9, 0.16, 0.19);
+      playSteelRing(620, 0.17, 0.052);
     } else if (weapon === 'mace') {
-      // Heavy blunt momentum swoosh
-      playAirWhoosh(0, 'lowpass', 480, 130, 0.9, 0.19, 0.18);
+      // Heavy iron crushing momentum whoosh + dense metallic bell weight
+      playAirWhoosh(0, 'lowpass', 390, 95, 1.05, 0.24, 0.22);
+      playAirWhoosh(0.025, 'bandpass', 290, 120, 1.4, 0.16, 0.2);
+      playSteelRing(420, 0.21, 0.055);
     } else {
-      // Broadsword wide steel arc
-      const f = comboStep === 3 ? 1020 : 1320;
-      playAirWhoosh(0, 'bandpass', f, 390, 1.8, 0.14, 0.125);
-      playSteelRing(1040, 0.12, 0.038);
+      // Broadsword wide balanced steel cleave
+      const f = comboStep === 3 ? 960 : 1280;
+      playAirWhoosh(0, 'bandpass', f, 360, 1.9, 0.16, 0.135);
+      playSteelRing(1080, 0.13, 0.044);
     }
 
     if (isCrit) {
-      playSteelRing(1820, 0.15, 0.045);
+      playSteelRing(1960, 0.16, 0.05);
     }
 
     if (buffedElement === 'blade') {
@@ -250,44 +256,55 @@ class RealisticBattleAudioEngine {
 
     if (weapon === 'broadsword' || weapon === 'katana') {
       // Sharp steel slice + metallic armor ring
-      makeTransient(0, 'highpass', weapon === 'katana' ? 2100 : 1500, 1.0, 0.16, 0.085);
+      makeTransient(0, 'highpass', weapon === 'katana' ? 2450 : 1550, 1.1, 0.17, 0.085);
       const ring = ctx.createOscillator();
       const rGain = ctx.createGain();
       ring.type = 'sine';
-      ring.frequency.setValueAtTime((weapon === 'katana' ? 1980 : 1320) * jitter, now);
-      ring.frequency.exponentialRampToValueAtTime(840, now + 0.16);
-      rGain.gain.setValueAtTime(0.055 * critMult, now);
+      ring.frequency.setValueAtTime((weapon === 'katana' ? 2280 : 1360) * jitter, now);
+      ring.frequency.exponentialRampToValueAtTime(weapon === 'katana' ? 1120 : 820, now + 0.16);
+      rGain.gain.setValueAtTime(0.062 * critMult, now);
       rGain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
       ring.connect(rGain);
       rGain.connect(ctx.destination);
       ring.start(now);
       ring.stop(now + 0.18);
     } else if (weapon === 'daggers') {
-      // Rapid twin-blade slices
-      makeTransient(0, 'highpass', 2300, 1.2, 0.14, 0.06);
-      makeTransient(0.038, 'highpass', 2700, 1.4, 0.12, 0.06);
+      // Rapid high-pitched razor twin slices
+      makeTransient(0, 'highpass', 2650, 1.4, 0.145, 0.055);
+      makeTransient(0.032, 'highpass', 3100, 1.6, 0.125, 0.055);
     } else if (weapon === 'spear') {
-      // Crisp piercing snap through scale armor
-      makeTransient(0, 'bandpass', 1280, 3.2, 0.18, 0.075);
-      makeTransient(0.015, 'highpass', 2400, 1.0, 0.09, 0.05);
+      // Crisp piercing thrust puncture through armor
+      makeTransient(0, 'bandpass', 1420, 3.6, 0.2, 0.075);
+      makeTransient(0.012, 'highpass', 2700, 1.2, 0.11, 0.055);
     } else if (weapon === 'axe') {
-      // Heavy crunching cleave
-      makeTransient(0, 'bandpass', 720, 1.1, 0.21, 0.12);
-      makeTransient(0.02, 'lowpass', 520, 0.8, 0.16, 0.14);
+      // Visceral heavy cleaving crunch + deep armor split
+      makeTransient(0, 'bandpass', 640, 1.0, 0.24, 0.14);
+      makeTransient(0.018, 'lowpass', 460, 0.8, 0.2, 0.17);
+      const cleave = ctx.createOscillator();
+      const cGain = ctx.createGain();
+      cleave.type = 'sawtooth';
+      cleave.frequency.setValueAtTime(145 * jitter, now);
+      cleave.frequency.exponentialRampToValueAtTime(42, now + 0.21);
+      cGain.gain.setValueAtTime(0.11 * critMult, now);
+      cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      cleave.connect(cGain);
+      cGain.connect(ctx.destination);
+      cleave.start(now);
+      cleave.stop(now + 0.23);
     } else if (weapon === 'mace') {
-      // Deep blunt bone-crushing thud + iron armor reverberation
-      makeTransient(0, 'lowpass', 620, 0.7, 0.24, 0.15);
+      // Deep bone-crushing iron smash + sub-bass shock reverberation
+      makeTransient(0, 'lowpass', 520, 0.7, 0.26, 0.18);
       const iron = ctx.createOscillator();
       const iGain = ctx.createGain();
       iron.type = 'triangle';
-      iron.frequency.setValueAtTime(360 * jitter, now);
-      iron.frequency.exponentialRampToValueAtTime(190, now + 0.2);
-      iGain.gain.setValueAtTime(0.11 * critMult, now);
-      iGain.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
+      iron.frequency.setValueAtTime(320 * jitter, now);
+      iron.frequency.exponentialRampToValueAtTime(145, now + 0.24);
+      iGain.gain.setValueAtTime(0.135 * critMult, now);
+      iGain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
       iron.connect(iGain);
       iGain.connect(ctx.destination);
       iron.start(now);
-      iron.stop(now + 0.22);
+      iron.stop(now + 0.26);
     }
   }
 
@@ -2096,6 +2113,249 @@ class RealisticBattleAudioEngine {
     lp.connect(g);
     g.connect(ctx.destination);
     src.start(now + 0.04, 0.1, 0.38);
+  }
+
+  // Deliberate weapon wind-up heft cue (heavy pull-back for Axe/Mace, crisp draw for Katana/Spear)
+  public playWeaponWindup(weapon: WeaponType): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const noiseBuf = this.getNoiseBuffer(ctx);
+    const isHeavy = weapon === 'axe' || weapon === 'mace';
+    const isLight = weapon === 'daggers' || weapon === 'katana';
+
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = isHeavy ? 1.5 : 2.6;
+    bp.frequency.setValueAtTime(isHeavy ? 240 : isLight ? 1850 : 920, now);
+    bp.frequency.exponentialRampToValueAtTime(isHeavy ? 440 : isLight ? 2900 : 1480, now + (isHeavy ? 0.16 : 0.065));
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(isHeavy ? 0.085 : 0.04, now + 0.025);
+    g.gain.exponentialRampToValueAtTime(0.001, now + (isHeavy ? 0.17 : 0.075));
+
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(ctx.destination);
+    src.start(now, Math.random() * 0.4, isHeavy ? 0.18 : 0.085);
+
+    if (isHeavy) {
+      const heft = ctx.createOscillator();
+      const hg = ctx.createGain();
+      heft.type = 'triangle';
+      heft.frequency.setValueAtTime(weapon === 'mace' ? 92 : 112, now);
+      heft.frequency.exponentialRampToValueAtTime(58, now + 0.15);
+      hg.gain.setValueAtTime(0.055, now);
+      hg.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      heft.connect(hg);
+      hg.connect(ctx.destination);
+      heft.start(now);
+      heft.stop(now + 0.17);
+    }
+  }
+
+  // Enemy frontal shield/blade guard clang (sparking metallic deflection)
+  public playEnemyGuardClang(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const partials = [890, 1410, 2190, 3120];
+    partials.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = idx === 0 ? 'square' : 'sine';
+      osc.frequency.setValueAtTime(f * (0.97 + Math.random() * 0.06), now);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.88, now + 0.22);
+      g.gain.setValueAtTime(0.055 / (idx + 1), now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.25);
+    });
+  }
+
+  // Guard-Break / Poise Shatter visceral snap
+  public playPoiseBreak(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.exponentialRampToValueAtTime(54, now + 0.28);
+    g.gain.setValueAtTime(0.2, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.32);
+
+    const ring = ctx.createOscillator();
+    const rg = ctx.createGain();
+    ring.type = 'triangle';
+    ring.frequency.setValueAtTime(1680, now);
+    ring.frequency.exponentialRampToValueAtTime(520, now + 0.24);
+    rg.gain.setValueAtTime(0.09, now);
+    rg.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+    ring.connect(rg);
+    rg.connect(ctx.destination);
+    ring.start(now);
+    ring.stop(now + 0.26);
+  }
+
+  // Spine-chilling Undertaker-style Dark Cathedral Funeral Gong Toll!
+  public playUndertakerGong(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Inharmonic bronze cathedral bell partials rooted on D2 (73.4 Hz)
+    const partials: Array<[number, number, number, OscillatorType]> = [
+      [73.42, 0.28, 3.1, 'sine'],
+      [110.0, 0.16, 2.7, 'triangle'],
+      [146.83, 0.18, 2.4, 'sine'],
+      [174.61, 0.12, 2.1, 'sine'],
+      [219.5, 0.11, 1.9, 'triangle'],
+      [293.66, 0.09, 1.6, 'sine'],
+      [371.2, 0.06, 1.3, 'sine'],
+      [518.0, 0.035, 0.85, 'sine'],
+    ];
+
+    for (const [freq, vol, dur, type] of partials) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.988, now + dur);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(vol, now + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.05);
+    }
+
+    // Metallic striker clapper transient
+    const noiseBuf = this.getNoiseBuffer(ctx);
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(620, now);
+    bp.Q.value = 1.6;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.18, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    src.connect(bp);
+    bp.connect(ng);
+    ng.connect(ctx.destination);
+    src.start(now, 0, 0.24);
+  }
+
+  // Visceral Undertaker Chokeslam / Tombstone / Last Ride floor-cracking slam
+  public playHeavySlam(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const noiseBuf = this.getNoiseBuffer(ctx);
+
+    const sub = ctx.createOscillator();
+    const sg = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(115, now);
+    sub.frequency.exponentialRampToValueAtTime(26, now + 0.42);
+    sg.gain.setValueAtTime(0.32, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+    sub.connect(sg);
+    sg.connect(ctx.destination);
+    sub.start(now);
+    sub.stop(now + 0.47);
+
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(980, now);
+    lp.frequency.exponentialRampToValueAtTime(160, now + 0.36);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.26, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    src.connect(lp);
+    lp.connect(ng);
+    ng.connect(ctx.destination);
+    src.start(now, 0, 0.4);
+  }
+
+  // Ominous void-chain rattle & bind lock (Shadow Tether Pull / Hell's Gate Void Bind)
+  public playChainBind(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    for (let i = 0; i < 4; i++) {
+      const t = now + i * 0.045;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(1180 + i * 240, t);
+      osc.frequency.exponentialRampToValueAtTime(560, t + 0.09);
+      g.gain.setValueAtTime(0.075, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.11);
+    }
+  }
+
+  // Undertaker Sit-Up Resurrection eerie surge + lightning snap
+  public playSitUpResurrect(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    this.playUndertakerGong();
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(68, now);
+    osc.frequency.exponentialRampToValueAtTime(220, now + 0.45);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(520, now);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.16, now + 0.15);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+    osc.connect(lp);
+    lp.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.68);
+  }
+
+  // Rare Crimson Blood Flask / Ancient Relic discovery chime (Dorian minor shimmer)
+  public playRarePickupChime(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const notes = [440, 523.25, 659.25, 739.99, 880]; // A4 C5 E5 F#5 A5 (A Dorian)
+    notes.forEach((f, idx) => {
+      const t = now + idx * 0.06;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = idx % 2 === 0 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.095, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.45);
+    });
   }
 }
 

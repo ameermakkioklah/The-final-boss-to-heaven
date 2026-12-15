@@ -2,7 +2,9 @@ export type GameState = 'TITLE' | 'PLAYING' | 'PAUSED' | 'GAME_OVER';
 
 export type Language = 'ar' | 'en';
 
-export type Winner = 'warrior' | 'dragon' | null;
+export type Winner = 'warrior' | 'dragon' | 'zone2_defeat' | 'nightborne_victory' | null;
+
+export type Zone2BiomeId = 'arena' | 'ramparts' | 'catacombs' | 'forge' | 'sanctum';
 
 export type WeaponType =
   | 'broadsword'
@@ -11,6 +13,8 @@ export type WeaponType =
   | 'axe'
   | 'katana'
   | 'mace';
+
+export type WeaponWeightClass = 'light' | 'balanced' | 'heavy';
 
 export type SuperSkillType =
   | 'lightning_dash'
@@ -48,6 +52,7 @@ export const BATTLE_CONFIG = {
   dragonDmg: 24,
   dragonPhase2Dmg: 36,
   dragonLastDanceDmg: 42,
+  nightborneMaxHp: 1350,
   weaponDropIntervalSec: 10,
   superSkillIntervalSec: 20,
 } as const;
@@ -64,13 +69,29 @@ export type CombatEvent =
   | { type: 'dragon_phase2' }
   | { type: 'warrior_awakening' }
   | { type: 'dragon_furious' }
-  | { type: 'last_dance' };
+  | { type: 'last_dance' }
+  | { type: 'zone2_enter' }
+  | { type: 'shrine_rest' }
+  | { type: 'rare_pickup'; hpGained: number; found: number; total: number }
+  | { type: 'enemy_guard'; enemyName?: string }
+  | { type: 'hazard_poison'; dmg: number }
+  | { type: 'hazard_lava'; dmg: number }
+  | { type: 'enemy_slain'; enemyName: string }
+  | { type: 'nightborne_start' }
+  | { type: 'nightborne_phase2' }
+  | { type: 'nightborne_gong' }
+  | { type: 'nightborne_situp' }
+  | { type: 'nightborne_defeated' }
+  | { type: 'checkpoint_saved' }
+  | { type: 'return_zone1' };
 
 export interface HudSnapshot {
   warriorHp: number;
   warriorMaxHp: number;
   warriorShield: number;
   warriorAwakened: boolean;
+  warriorPoisoned: boolean;
+  warriorBound: boolean;
   healCharges: number;
   maxHealCharges: number;
   dragonHp: number;
@@ -93,7 +114,23 @@ export interface HudSnapshot {
   dragonTransforming: boolean;
   dragonDefeated: boolean;
   inDungeon: boolean;
+  zone2Biome: Zone2BiomeId;
   nearOverlookShrine: boolean;
+  nearHealShrine: boolean;
+  nearReturnToZone1Gate: boolean;
+  zone2CheckpointLit: boolean;
+  zone2CheckpointBannerActive: boolean;
+  zone2EnemiesSlain: number;
+  zone2EnemiesTotal: number;
+  rarePickupsFound: number;
+  rarePickupsTotal: number;
+  nightborneActive: boolean;
+  nightborneHp: number;
+  nightborneMaxHp: number;
+  nightbornePhase2: boolean;
+  nightborneStunned: boolean;
+  nightborneDefeated: boolean;
+  nightborneMoveLabel: string | null;
   lastDanceCinematic: boolean;
   lastDanceBannerActive: boolean;
   lastDanceMode: boolean;

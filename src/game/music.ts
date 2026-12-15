@@ -1,14 +1,24 @@
-// Procedural Dark Fantasy Boss Battle Soundtrack Engine (100% Web Audio API)
-// Zero external dependencies or API quotas. Uses a rock-solid lookahead 16th-note
-// scheduler with seamless bar looping, dynamic intensity states, and voice ducking.
+// Ancient Dark Folklore Soundtrack Engine (100% Web Audio API)
+// Modal dark fantasy instrumentation: Bowed Cello / Hurdy-Gurdy Drone, Breathy Duduk / Ney Flute,
+// Modal Oud / Lute Plucks, Ritual Frame Drums (Bendir / Daf), and Distant Temple / Funeral Gongs.
+// Scales: D Phrygian Dominant (Hijaz) for Dragon & NightBorne battles; D Dorian Minor for Zone 2 exploration.
 
-export type BossMusicMode = 'intro' | 'combat' | 'phase2' | 'last_dance' | 'ending';
+export type BossMusicMode =
+  | 'intro'
+  | 'combat'
+  | 'phase2'
+  | 'last_dance'
+  | 'zone2_explore'
+  | 'nightborne'
+  | 'nightborne_phase2'
+  | 'ending';
 
 const NOTE_FREQ: Record<string, number> = {
   D1: 36.71,
   Eb1: 38.89,
   E1: 41.2,
   F1: 43.65,
+  Fs1: 46.25,
   G1: 49.0,
   Ab1: 51.91,
   A1: 55.0,
@@ -49,12 +59,14 @@ const NOTE_FREQ: Record<string, number> = {
   Ab4: 415.3,
   A4: 440.0,
   Bb4: 466.16,
+  B4: 493.88,
   C5: 523.25,
   Cs5: 554.37,
   D5: 587.33,
   Eb5: 622.25,
   E5: 659.25,
   F5: 698.46,
+  Fs5: 739.99,
   G5: 783.99,
   Ab5: 830.61,
   A5: 880.0,
@@ -67,84 +79,114 @@ function freq(note: string): number {
   return NOTE_FREQ[note] ?? 146.83;
 }
 
-interface ChordBar {
-  bass: string;
-  brass: [string, string, string];
-  pad: [string, string, string];
+interface FolkloreBar {
+  drone: string;
+  fifth: string;
+  chord: [string, string, string];
+  bell?: string;
 }
 
-// 16-bar dark fantasy D minor / D Phrygian Dominant progression
-// Bars 0-7: Aggressive combat groove
-// Bars 8-9: Brief dramatic drop & tension swell
-// Bars 10-15: Full-intensity heroic surge
-const COMBAT_CHORDS: ChordBar[] = [
-  // Bars 0-1: Dm
-  { bass: 'D2', brass: ['D3', 'A3', 'F4'], pad: ['D2', 'A2', 'F3'] },
-  { bass: 'D2', brass: ['D3', 'A3', 'F4'], pad: ['D2', 'A2', 'F3'] },
-  // Bars 2-3: Bb -> C
-  { bass: 'Bb1', brass: ['Bb2', 'F3', 'D4'], pad: ['Bb1', 'F2', 'D3'] },
-  { bass: 'C2', brass: ['C3', 'G3', 'E4'], pad: ['C2', 'G2', 'E3'] },
-  // Bars 4-5: Dm -> Eb (ominous Phrygian tension)
-  { bass: 'D2', brass: ['D3', 'A3', 'F4'], pad: ['D2', 'A2', 'F3'] },
-  { bass: 'Eb2', brass: ['Eb3', 'Bb3', 'G4'], pad: ['Eb2', 'Bb2', 'G3'] },
-  // Bars 6-7: Gm -> A7 (sharp dominant turn)
-  { bass: 'G1', brass: ['G2', 'D3', 'Bb3'], pad: ['G2', 'D3', 'Bb3'] },
-  { bass: 'A1', brass: ['A2', 'E3', 'Cs4'], pad: ['A1', 'E2', 'Cs3'] },
-  // Bars 8-9: Dramatic Drop & Tension Swell (Dm low drone -> A Phrygian swell)
-  { bass: 'D2', brass: ['D3', 'A3', 'F4'], pad: ['D2', 'A2', 'D3'] },
-  { bass: 'A1', brass: ['A2', 'E3', 'Cs4'], pad: ['A1', 'E2', 'Cs3'] },
-  // Bars 10-11: Heroic Surge I (Dm -> F)
-  { bass: 'D2', brass: ['D3', 'A3', 'F4'], pad: ['D2', 'A2', 'F3'] },
-  { bass: 'F2', brass: ['F3', 'C4', 'A4'], pad: ['F2', 'C3', 'A3'] },
-  // Bars 12-13: Heroic Surge II (Gm -> Bb)
-  { bass: 'G1', brass: ['G2', 'D3', 'Bb3'], pad: ['G2', 'D3', 'Bb3'] },
-  { bass: 'Bb1', brass: ['Bb2', 'F3', 'D4'], pad: ['Bb1', 'F2', 'D3'] },
-  // Bars 14-15: Climax Cadence (Eb -> A)
-  { bass: 'Eb2', brass: ['Eb3', 'Bb3', 'G4'], pad: ['Eb2', 'Bb2', 'G3'] },
-  { bass: 'A1', brass: ['A2', 'E3', 'Cs4'], pad: ['A1', 'E2', 'Cs3'] },
+// 16-bar D Phrygian Dominant / Hijaz (D Eb F# G A Bb C) progression for Dragon & Boss rituals
+const HIJAZ_BARS: FolkloreBar[] = [
+  { drone: 'D2', fifth: 'A2', chord: ['D3', 'Fs3', 'A3'], bell: 'D4' },
+  { drone: 'D2', fifth: 'A2', chord: ['D3', 'A3', 'D4'] },
+  { drone: 'Eb2', fifth: 'Bb2', chord: ['Eb3', 'G3', 'Bb3'] },
+  { drone: 'D2', fifth: 'A2', chord: ['D3', 'Fs3', 'A3'] },
+  { drone: 'G1', fifth: 'D2', chord: ['G2', 'Bb2', 'D3'], bell: 'G4' },
+  { drone: 'Eb2', fifth: 'Bb2', chord: ['Eb3', 'G3', 'Bb3'] },
+  { drone: 'C2', fifth: 'G2', chord: ['C3', 'Eb3', 'G3'] },
+  { drone: 'D2', fifth: 'A2', chord: ['D3', 'Fs3', 'A3'] },
+  // Bars 8-9: Ritual Drop & Ominous Swell
+  { drone: 'D2', fifth: 'A2', chord: ['D3', 'A3', 'Eb4'], bell: 'D3' },
+  { drone: 'Eb2', fifth: 'A2', chord: ['Eb3', 'Fs3', 'A3'] },
+  // Bars 10-15: Ancient War Chant Surge
+  { drone: 'D2', fifth: 'A2', chord: ['D3', 'Fs3', 'A3'], bell: 'A4' },
+  { drone: 'G1', fifth: 'D2', chord: ['G2', 'Bb2', 'D3'] },
+  { drone: 'Eb2', fifth: 'Bb2', chord: ['Eb3', 'G3', 'Bb3'] },
+  { drone: 'C2', fifth: 'G2', chord: ['C3', 'G3', 'Bb3'] },
+  { drone: 'Bb1', fifth: 'F2', chord: ['Bb2', 'D3', 'G3'], bell: 'Eb4' },
+  { drone: 'A1', fifth: 'E2', chord: ['A2', 'Eb3', 'Fs3'] },
 ];
 
-// Subtle retro chiptune / synth-rock lead patterns per 2-bar phrase (32 16th steps)
-const LEAD_A_1: (string | null)[] = [
-  'D5', null, 'F5', null, 'E5', null, 'D5', null,
-  'A4', null, null, 'Bb4', 'A4', null, 'G4', null,
-  'F4', null, 'G4', null, 'A4', null, 'D5', null,
-  'Cs5', null, 'D5', null, 'E5', null, 'A4', null,
+// 8-bar D Dorian Minor (D E F G A B C) progression for eerie Zone 2 subterranean exploration
+const DORIAN_EXPLORE_BARS: FolkloreBar[] = [
+  { drone: 'D2', fifth: 'A2', chord: ['D3', 'F3', 'A3'], bell: 'D4' },
+  { drone: 'D2', fifth: 'A2', chord: ['D3', 'E3', 'A3'] },
+  { drone: 'C2', fifth: 'G2', chord: ['C3', 'E3', 'G3'] },
+  { drone: 'G1', fifth: 'D2', chord: ['G2', 'B2', 'D3'] },
+  { drone: 'D2', fifth: 'A2', chord: ['D3', 'F3', 'A3'], bell: 'A4' },
+  { drone: 'F2', fifth: 'C3', chord: ['F3', 'A3', 'C4'] },
+  { drone: 'E2', fifth: 'B2', chord: ['E3', 'G3', 'B3'] },
+  { drone: 'A1', fifth: 'E2', chord: ['A2', 'C3', 'E3'] },
 ];
 
-const LEAD_A_2: (string | null)[] = [
-  'Bb4', null, 'D5', null, 'F5', null, 'D5', null,
-  'C5', null, 'E5', null, 'G5', null, 'E5', null,
-  'D5', null, 'F5', null, 'E5', null, 'D5', null,
-  'Cs5', null, 'A4', null, 'E5', null, 'Cs5', null,
+// 8-bar Gothic Funereal Phrygian progression for NightBorne Final Boss
+const NIGHTBORNE_BARS: FolkloreBar[] = [
+  { drone: 'D1', fifth: 'A1', chord: ['D2', 'Eb3', 'A3'], bell: 'D3' },
+  { drone: 'Eb1', fifth: 'Bb1', chord: ['Eb2', 'G3', 'Bb3'] },
+  { drone: 'D1', fifth: 'A1', chord: ['D2', 'Fs3', 'A3'] },
+  { drone: 'C2', fifth: 'G2', chord: ['C3', 'Eb3', 'G3'], bell: 'A3' },
+  { drone: 'Bb1', fifth: 'F2', chord: ['Bb2', 'D3', 'F3'] },
+  { drone: 'Eb1', fifth: 'Bb1', chord: ['Eb2', 'G3', 'Bb3'], bell: 'Eb3' },
+  { drone: 'G1', fifth: 'D2', chord: ['G2', 'Bb2', 'D3'] },
+  { drone: 'A1', fifth: 'Eb2', chord: ['A2', 'Cs3', 'Eb3'] },
 ];
 
-const LEAD_A_3: (string | null)[] = [
-  'D5', null, 'A4', 'D5', 'F5', null, 'E5', null,
-  'Eb5', null, 'Bb4', 'Eb5', 'G5', null, 'F5', null,
-  'D5', null, 'Bb4', null, 'G4', null, 'Bb4', null,
-  'A4', null, 'Cs5', null, 'E5', null, 'A5', null,
+// Breathy Duduk / Ney Flute haunting modal melodies (32-step 2-bar phrases)
+const DUDUK_HIJAZ_A: (string | null)[] = [
+  'A4', null, null, null, 'Bb4', null, 'A4', null,
+  'G4', null, 'Fs4', null, 'Eb4', null, null, null,
+  'D4', null, null, 'Eb4', 'Fs4', null, 'G4', null,
+  'Fs4', null, 'Eb4', null, 'D4', null, null, null,
 ];
 
-// Heroic surge melody (Bars 10-15)
-const LEAD_SURGE_1: (string | null)[] = [
-  'D5', null, 'E5', null, 'F5', null, 'A5', null,
-  'G5', null, 'F5', null, 'E5', null, 'D5', null,
-  'F5', null, 'G5', null, 'A5', null, 'C6', null,
-  'Bb5', null, 'A5', null, 'G5', null, 'F5', null,
+const DUDUK_HIJAZ_B: (string | null)[] = [
+  'D5', null, null, null, 'Eb5', null, 'D5', null,
+  'C5', null, 'Bb4', null, 'A4', null, null, null,
+  'Bb4', null, 'A4', null, 'G4', null, 'Fs4', null,
+  'Eb4', null, 'Fs4', null, 'D4', null, null, null,
 ];
 
-const LEAD_SURGE_2: (string | null)[] = [
-  'G5', null, 'D5', 'G5', 'Bb5', null, 'A5', null,
-  'F5', null, 'D5', 'F5', 'Bb5', null, 'A5', null,
-  'Eb5', null, 'G5', null, 'Bb5', null, 'G5', null,
-  'A5', 'G5', 'F5', 'E5', 'Cs5', null, 'A4', null,
+const DUDUK_SURGE: (string | null)[] = [
+  'D5', null, 'Eb5', null, 'Fs5', null, 'G5', null,
+  'Fs5', null, 'Eb5', null, 'D5', null, 'A4', null,
+  'Bb4', null, 'C5', null, 'D5', null, 'Eb5', null,
+  'D5', null, 'Bb4', null, 'A4', null, null, null,
 ];
 
-// Intro eerie plucked motif (16 steps)
-const INTRO_MOTIF: (string | null)[] = [
-  'D4', null, null, null, 'A3', null, 'Bb3', null,
-  'A3', null, null, null, 'Eb4', null, 'D4', null,
+const DUDUK_DORIAN_EXPLORE: (string | null)[] = [
+  'A4', null, null, null, null, null, 'B4', null,
+  'A4', null, null, null, 'F4', null, 'E4', null,
+  'D4', null, null, null, null, null, 'F4', null,
+  'G4', null, 'E4', null, 'D4', null, null, null,
+];
+
+const DUDUK_NIGHTBORNE: (string | null)[] = [
+  'D5', null, null, null, 'Eb5', null, null, null,
+  'D5', null, 'A4', null, 'Bb4', null, 'A4', null,
+  'Fs4', null, null, null, 'G4', null, 'Fs4', null,
+  'Eb4', null, null, null, 'D4', null, null, null,
+];
+
+// Oud / Lute plucked ostinatos (16 steps)
+const OUD_HIJAZ_PATTERN: (string | null)[] = [
+  'D3', null, 'A3', null, 'Fs3', 'G3', 'A3', null,
+  'Bb3', null, 'A3', null, 'G3', 'Fs3', 'Eb3', null,
+];
+
+const OUD_DORIAN_PATTERN: (string | null)[] = [
+  'D3', null, null, 'A3', null, null, 'F3', null,
+  'E3', null, null, 'G3', null, null, 'D3', null,
+];
+
+const OUD_INTRO_PATTERN: (string | null)[] = [
+  'D3', null, null, null, 'A3', null, 'Eb4', null,
+  'D4', null, null, null, 'A3', null, 'Fs3', null,
+];
+
+const OUD_NIGHTBORNE_PATTERN: (string | null)[] = [
+  'D3', null, 'Eb3', null, 'A3', null, 'D4', null,
+  'Eb4', null, 'A3', null, 'G3', 'Fs3', 'Eb3', null,
 ];
 
 class BossMusicEngine {
@@ -152,15 +194,14 @@ class BossMusicEngine {
   private masterGain: GainNode | null = null;
   private musicGain: GainNode | null = null;
   private dryBus: GainNode | null = null;
-  private reverbBus: GainNode | null = null;
-  private bassDriveBus: WaveShaperNode | null = null;
-  private bassFilterBus: BiquadFilterNode | null = null;
+  private cavernBus: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
 
-  // Sustained dark string ensemble nodes
-  private stringOscs: OscillatorNode[] = [];
-  private stringFilter: BiquadFilterNode | null = null;
-  private stringGain: GainNode | null = null;
+  // Sustained Bowed Cello / Hurdy-Gurdy Drone voices
+  private droneOscs: OscillatorNode[] = [];
+  private droneFilter: BiquadFilterNode | null = null;
+  private droneGain: GainNode | null = null;
+  private droneLfo: OscillatorNode | null = null;
 
   // Scheduler state
   private running = false;
@@ -191,45 +232,45 @@ class BossMusicEngine {
         this.masterGain = master;
 
         const comp = ctx.createDynamicsCompressor();
-        comp.threshold.value = -16;
-        comp.knee.value = 10;
-        comp.ratio.value = 4.5;
-        comp.attack.value = 0.004;
-        comp.release.value = 0.16;
+        comp.threshold.value = -18;
+        comp.knee.value = 12;
+        comp.ratio.value = 3.5;
+        comp.attack.value = 0.008;
+        comp.release.value = 0.22;
         comp.connect(master);
 
         const musicGain = ctx.createGain();
-        musicGain.gain.value = this.ducked ? 0.13 : 0.34;
+        musicGain.gain.value = this.ducked ? 0.14 : 0.36;
         musicGain.connect(comp);
         this.musicGain = musicGain;
 
         const dry = ctx.createGain();
-        dry.gain.value = 1;
+        dry.gain.value = 0.92;
         dry.connect(musicGain);
         this.dryBus = dry;
 
-        // Dark fantasy hall delay / ambience bus
-        const reverbInput = ctx.createGain();
-        reverbInput.gain.value = 0.28;
-        this.reverbBus = reverbInput;
+        // Cavernous ancient stone hall stereo feedback delay / reverb network
+        const cavernInput = ctx.createGain();
+        cavernInput.gain.value = 0.42;
+        this.cavernBus = cavernInput;
 
-        const delayL = ctx.createDelay(0.5);
-        delayL.delayTime.value = 0.047;
-        const delayR = ctx.createDelay(0.5);
-        delayR.delayTime.value = 0.073;
+        const delayL = ctx.createDelay(0.8);
+        delayL.delayTime.value = 0.175;
+        const delayR = ctx.createDelay(0.8);
+        delayR.delayTime.value = 0.262;
         const fbL = ctx.createGain();
-        fbL.gain.value = 0.34;
+        fbL.gain.value = 0.46;
         const fbR = ctx.createGain();
-        fbR.gain.value = 0.32;
+        fbR.gain.value = 0.44;
         const dampL = ctx.createBiquadFilter();
         dampL.type = 'lowpass';
-        dampL.frequency.value = 2200;
+        dampL.frequency.value = 1850;
         const dampR = ctx.createBiquadFilter();
         dampR.type = 'lowpass';
-        dampR.frequency.value = 1950;
+        dampR.frequency.value = 1600;
 
-        reverbInput.connect(delayL);
-        reverbInput.connect(delayR);
+        cavernInput.connect(delayL);
+        cavernInput.connect(delayR);
         delayL.connect(dampL);
         delayR.connect(dampR);
         dampL.connect(fbL);
@@ -239,20 +280,7 @@ class BossMusicEngine {
         dampL.connect(musicGain);
         dampR.connect(musicGain);
 
-        // Gritty saturated bass / electric undertone bus
-        const drive = ctx.createWaveShaper();
-        drive.curve = this.makeSaturationCurve(22);
-        drive.oversample = '2x';
-        const bassFilter = ctx.createBiquadFilter();
-        bassFilter.type = 'lowpass';
-        bassFilter.frequency.value = 820;
-        bassFilter.Q.value = 1.6;
-        drive.connect(bassFilter);
-        bassFilter.connect(dry);
-        this.bassDriveBus = drive;
-        this.bassFilterBus = bassFilter;
-
-        this.initStringPad(ctx);
+        this.initCelloDrone(ctx);
       }
 
       if (this.ctx && this.ctx.state === 'suspended' && !this.muted && !this.paused) {
@@ -264,24 +292,38 @@ class BossMusicEngine {
     }
   }
 
-  private initStringPad(ctx: AudioContext): void {
-    if (this.stringOscs.length > 0 || !this.dryBus || !this.reverbBus) return;
+  private initCelloDrone(ctx: AudioContext): void {
+    if (this.droneOscs.length > 0 || !this.dryBus || !this.cavernBus) return;
+
+    // Warm resonant wooden string-body filter
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.value = 380;
-    filter.Q.value = 1.2;
+    filter.frequency.value = 340;
+    filter.Q.value = 1.9;
 
     const gain = ctx.createGain();
     gain.gain.value = 0.0001;
 
+    // Subtle bow pressure modulation (hurdy-gurdy / bowed cello breathe)
+    const lfo = ctx.createOscillator();
+    const lfoDepth = ctx.createGain();
+    lfo.type = 'sine';
+    lfo.frequency.value = 0.28;
+    lfoDepth.gain.value = 48;
+    lfo.connect(lfoDepth);
+    lfoDepth.connect(filter.frequency);
+    lfo.start();
+    this.droneLfo = lfo;
+
     filter.connect(gain);
     gain.connect(this.dryBus);
-    gain.connect(this.reverbBus);
+    gain.connect(this.cavernBus);
 
+    // Root cello, fifth hurdy-gurdy drone, subtle detuned octave bowed string, deep sub foundation
     const specs: Array<{ type: OscillatorType; detune: number; mult: number }> = [
-      { type: 'sawtooth', detune: -9, mult: 1 },
-      { type: 'sawtooth', detune: 9, mult: 1 },
-      { type: 'sawtooth', detune: -4, mult: 1.5 },
+      { type: 'sawtooth', detune: -7, mult: 1 },
+      { type: 'sawtooth', detune: 8, mult: 1 },
+      { type: 'triangle', detune: -3, mult: 1.5 },
       { type: 'triangle', detune: 0, mult: 0.5 },
     ];
 
@@ -296,27 +338,16 @@ class BossMusicEngine {
       oscs.push(osc);
     }
 
-    this.stringFilter = filter;
-    this.stringGain = gain;
-    this.stringOscs = oscs;
-  }
-
-  private makeSaturationCurve(amount: number): Float32Array<ArrayBuffer> {
-    const samples = 256;
-    const buffer = new ArrayBuffer(samples * Float32Array.BYTES_PER_ELEMENT);
-    const curve = new Float32Array(buffer);
-    for (let i = 0; i < samples; i++) {
-      const x = (i * 2) / samples - 1;
-      curve[i] = ((3 + amount) * x * 18 * (Math.PI / 180)) / (Math.PI + amount * Math.abs(x));
-    }
-    return curve;
+    this.droneFilter = filter;
+    this.droneGain = gain;
+    this.droneOscs = oscs;
   }
 
   private getNoiseBuffer(ctx: AudioContext): AudioBuffer {
     if (this.noiseBuffer && this.noiseBuffer.sampleRate === ctx.sampleRate) {
       return this.noiseBuffer;
     }
-    const len = Math.floor(ctx.sampleRate * 1.2);
+    const len = Math.floor(ctx.sampleRate * 1.4);
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const data = buf.getChannelData(0);
     for (let i = 0; i < len; i++) {
@@ -338,10 +369,10 @@ class BossMusicEngine {
     this.paused = false;
     this.barIndex = 0;
     this.stepInBar = 0;
-    this.buildupBarsLeft = mode === 'combat' ? 2 : 0;
+    this.buildupBarsLeft = mode === 'combat' ? 1 : 0;
     this.nextStepTime = ctx.currentTime + 0.05;
 
-    this.updateMixGains(0.18);
+    this.updateMixGains(0.2);
 
     if (!this.running) {
       this.running = true;
@@ -358,14 +389,14 @@ class BossMusicEngine {
       this.timerId = null;
     }
     try {
-      if (this.ctx && this.stringGain) {
+      if (this.ctx && this.droneGain) {
         const now = this.ctx.currentTime;
-        this.stringGain.gain.cancelScheduledValues(now);
-        this.stringGain.gain.setTargetAtTime(0.0001, now, 0.14);
+        this.droneGain.gain.cancelScheduledValues(now);
+        this.droneGain.gain.setTargetAtTime(0.0001, now, 0.16);
       }
       this.updateMixGains(0.2);
     } catch {
-      // Ignore Web Audio cleanup error
+      // Ignore Web Audio cleanup errors
     }
   }
 
@@ -376,33 +407,50 @@ class BossMusicEngine {
 
     try {
       if (nextMode === 'combat' && prevMode === 'intro') {
-        // Smoothly ignite straight into full groove after intro cutscene build
         this.buildupBarsLeft = 0;
         this.barIndex = 0;
         this.stepInBar = 0;
         if (this.ctx && this.ctx.state === 'running') {
-          this.playCrash(this.ctx.currentTime + 0.02, 0.42);
+          this.playFuneralGong(this.ctx.currentTime + 0.02, 0.45, 73.42);
+        }
+      } else if (nextMode === 'nightborne' || nextMode === 'nightborne_phase2') {
+        this.barIndex = 0;
+        this.stepInBar = 0;
+        if (this.ctx && this.running && this.ctx.state === 'running') {
+          this.playFuneralGong(this.ctx.currentTime + 0.02, 0.72, 65.41);
+        }
+      } else if (nextMode === 'zone2_explore') {
+        this.barIndex = 0;
+        this.stepInBar = 0;
+        if (this.ctx && this.droneFilter && this.droneGain) {
+          const now = this.ctx.currentTime;
+          this.droneFilter.frequency.setTargetAtTime(310, now, 0.35);
+          this.droneGain.gain.setTargetAtTime(0.11, now, 0.3);
         }
       } else if (nextMode === 'phase2' || nextMode === 'last_dance') {
-        if (this.bassFilterBus && this.ctx) {
-          this.bassFilterBus.frequency.setTargetAtTime(
-            nextMode === 'last_dance' ? 1280 : 1040,
-            this.ctx.currentTime,
-            0.25,
-          );
-        }
         if (this.ctx && this.running && this.ctx.state === 'running') {
-          this.playCrash(this.ctx.currentTime + 0.02, 0.45);
+          this.playFuneralGong(this.ctx.currentTime + 0.02, 0.55, 73.42);
         }
       } else if (nextMode === 'ending') {
-        if (this.ctx && this.stringFilter && this.stringGain) {
+        if (this.ctx && this.droneFilter && this.droneGain) {
           const now = this.ctx.currentTime;
-          this.stringFilter.frequency.setTargetAtTime(340, now, 0.3);
-          this.stringGain.gain.setTargetAtTime(0.075, now, 0.25);
+          this.droneFilter.frequency.setTargetAtTime(240, now, 0.35);
+          this.droneGain.gain.setTargetAtTime(0.08, now, 0.3);
         }
       }
+      this.updateMixGains(0.2);
     } catch {
-      // Ignore Web Audio scheduling errors on mode transitions
+      // Ignore Web Audio mode transition errors
+    }
+  }
+
+  public triggerFuneralGong(velocity = 0.75): void {
+    const ctx = this.ensureGraph();
+    if (!ctx || this.muted || this.paused) return;
+    try {
+      this.playFuneralGong(ctx.currentTime + 0.01, velocity, 65.41);
+    } catch {
+      // Ignore
     }
   }
 
@@ -417,7 +465,7 @@ class BossMusicEngine {
       }
       this.updateMixGains(0.06);
     } catch {
-      // Ignore Web Audio state errors
+      // Ignore
     }
   }
 
@@ -433,7 +481,7 @@ class BossMusicEngine {
         this.nextStepTime = this.ctx.currentTime + 0.04;
       }
     } catch {
-      // Ignore Web Audio suspend/resume errors
+      // Ignore
     }
   }
 
@@ -448,7 +496,13 @@ class BossMusicEngine {
     try {
       const now = this.ctx.currentTime;
       const masterTarget = this.muted || this.paused || !this.running ? 0.0001 : 1.0;
-      const duckTarget = this.ducked ? 0.13 : this.mode === 'intro' ? 0.26 : 0.34;
+      const baseVol =
+        this.mode === 'intro' || this.mode === 'zone2_explore'
+          ? 0.28
+          : this.mode === 'nightborne_phase2' || this.mode === 'last_dance'
+            ? 0.4
+            : 0.35;
+      const duckTarget = this.ducked ? 0.13 : baseVol;
 
       this.masterGain.gain.cancelScheduledValues(now);
       this.masterGain.gain.setTargetAtTime(masterTarget, now, tc);
@@ -456,17 +510,21 @@ class BossMusicEngine {
       this.musicGain.gain.cancelScheduledValues(now);
       this.musicGain.gain.setTargetAtTime(duckTarget, now, tc);
     } catch {
-      // Ignore gain automation errors
+      // Ignore
     }
   }
 
   private getStepDurationSec(): number {
-    let bpm = 148;
-    if (this.mode === 'intro') bpm = 108;
-    else if (this.mode === 'phase2') bpm = 158;
-    else if (this.mode === 'last_dance') bpm = 166;
-    else if (this.mode === 'ending') bpm = 96;
-    return 60 / bpm / 4; // 16th note duration
+    let bpm = 116;
+    if (this.mode === 'intro') bpm = 86;
+    else if (this.mode === 'zone2_explore') bpm = 82;
+    else if (this.mode === 'combat') bpm = 118;
+    else if (this.mode === 'phase2') bpm = 132;
+    else if (this.mode === 'last_dance') bpm = 142;
+    else if (this.mode === 'nightborne') bpm = 104;
+    else if (this.mode === 'nightborne_phase2') bpm = 122;
+    else if (this.mode === 'ending') bpm = 76;
+    return 60 / bpm / 4; // 16th note step
   }
 
   private schedulerTick(): void {
@@ -475,10 +533,9 @@ class BossMusicEngine {
     if (!ctx || ctx.state !== 'running') return;
 
     try {
-      const scheduleAhead = 0.13;
+      const scheduleAhead = 0.14;
       const stepDur = this.getStepDurationSec();
 
-      // Prevent catch-up bursts after tab switch
       if (!Number.isFinite(this.nextStepTime) || this.nextStepTime < ctx.currentTime - 0.25) {
         this.nextStepTime = ctx.currentTime + 0.03;
       }
@@ -491,7 +548,7 @@ class BossMusicEngine {
         steps++;
       }
     } catch {
-      // Never let Web Audio scheduler crash the interval
+      // Never crash scheduler
     }
   }
 
@@ -502,7 +559,14 @@ class BossMusicEngine {
       if (this.buildupBarsLeft > 0) {
         this.buildupBarsLeft -= 1;
       } else {
-        const loopLen = this.mode === 'intro' ? 4 : COMBAT_CHORDS.length;
+        const loopLen =
+          this.mode === 'intro'
+            ? 4
+            : this.mode === 'zone2_explore'
+              ? DORIAN_EXPLORE_BARS.length
+              : this.mode === 'nightborne' || this.mode === 'nightborne_phase2'
+                ? NIGHTBORNE_BARS.length
+                : HIJAZ_BARS.length;
         this.barIndex = (this.barIndex + 1) % loopLen;
       }
     }
@@ -511,7 +575,10 @@ class BossMusicEngine {
   private scheduleStep(time: number, stepDur: number): void {
     if (this.mode === 'ending') {
       if (this.stepInBar === 0) {
-        this.updateStrings(time, 'D2', 300, 0.07);
+        this.updateDrone(time, 'D2', 240, 0.075);
+        if (this.barIndex % 4 === 0) {
+          this.playTempleBell(time, freq('D4'), 0.16, 2.8);
+        }
       }
       return;
     }
@@ -521,503 +588,533 @@ class BossMusicEngine {
       return;
     }
 
-    if (this.buildupBarsLeft > 0) {
-      this.scheduleIgnitionBuildStep(time, stepDur);
+    if (this.mode === 'zone2_explore') {
+      this.scheduleZone2ExploreStep(time, stepDur);
       return;
     }
 
-    this.scheduleCombatStep(time, stepDur);
+    if (this.mode === 'nightborne' || this.mode === 'nightborne_phase2') {
+      this.scheduleNightBorneStep(time, stepDur);
+      return;
+    }
+
+    if (this.buildupBarsLeft > 0) {
+      this.scheduleRitualIgnitionStep(time, stepDur);
+      return;
+    }
+
+    this.scheduleDragonFolkloreStep(time, stepDur);
   }
 
-  // Suspenseful heartbeat build-up for the opening cutscene
+  // Opening cutscene: sparse bowed drone, ritual heartbeat drum, Oud Hijaz motif, lonely Duduk
   private scheduleIntroStep(time: number, stepDur: number): void {
     const step = this.stepInBar;
-    const bar = this.barIndex;
+    const bar = this.barIndex % 4;
 
-    // Eerie dark string progression sweeping gently upward over 4 bars
     if (step === 0) {
       const roots = ['D2', 'D2', 'Eb2', 'A1'];
-      const cutoffs = [290, 360, 480, 620];
-      this.updateStrings(time, roots[bar % 4], cutoffs[bar % 4], 0.12);
+      const cutoffs = [260, 320, 410, 520];
+      this.updateDrone(time, roots[bar], cutoffs[bar], 0.13);
+      if (bar === 0 || bar === 2) {
+        this.playTempleBell(time, freq(bar === 0 ? 'D4' : 'A4'), 0.14, 2.4);
+      }
     }
 
-    // Heartbeat double-thump pulse
-    if (step === 0 || step === 3 || step === 8 || step === 11) {
-      const accent = step === 0 || step === 8 ? 0.58 : 0.36;
-      this.playKick(time, accent, 54);
+    // Slow ritual frame-drum heartbeat
+    if (step === 0 || step === 6 || step === 12) {
+      this.playFrameDrum(time, step === 0 ? 0.56 : 0.34, step === 0 ? 74 : 92, false);
     }
 
-    // Cautious metallic ticking
-    if (step % 4 === 2) {
-      this.playHiHat(time, 0.1, false);
+    const oudNote = OUD_INTRO_PATTERN[step];
+    if (oudNote) {
+      this.playOudPluck(time, freq(oudNote), stepDur * 3.2, 0.2);
     }
 
-    // Eerie plucked harp / chiptune motif
-    const note = INTRO_MOTIF[step];
-    if (note) {
-      this.playIntroPluck(time, freq(note), stepDur * 2.2);
-    }
-
-    // Distant war-drum anticipation on bar 3
-    if (bar === 3 && (step === 12 || step === 14 || step === 15)) {
-      this.playWarTom(time, step === 15 ? 0.42 : 0.28, step === 15 ? 92 : 76);
+    if (bar >= 2) {
+      const dudukNote = DUDUK_HIJAZ_A[(bar - 2) * 16 + step];
+      if (dudukNote) {
+        this.playDudukNote(time, freq(dudukNote), stepDur * 3.8, 0.17);
+      }
     }
   }
 
-  // Brief 2-bar tense ignition build before exploding into the main loop
-  private scheduleIgnitionBuildStep(time: number, stepDur: number): void {
+  // Desolate, haunting Zone 2 subterranean exploration in D Dorian Minor
+  private scheduleZone2ExploreStep(time: number, stepDur: number): void {
+    const bar = this.barIndex % DORIAN_EXPLORE_BARS.length;
     const step = this.stepInBar;
-    const isFinalBuildBar = this.buildupBarsLeft === 1;
+    const spec = DORIAN_EXPLORE_BARS[bar];
 
     if (step === 0) {
-      this.updateStrings(time, isFinalBuildBar ? 'A1' : 'D2', isFinalBuildBar ? 1900 : 880, 0.16);
-      this.playBrassStab(time, isFinalBuildBar ? ['A2', 'E3', 'Cs4'] : ['D3', 'A3', 'F4'], stepDur * 6, 0.24);
-    }
-
-    // Heartbeat -> accelerating pulse
-    if (step === 0 || step === 3 || step === 6 || step === 8 || step === 11 || step === 14) {
-      this.playKick(time, 0.72, 62);
-    }
-
-    // Pulsing low bass builds tension
-    if (step % 2 === 0) {
-      this.playSynthBass(time, freq(isFinalBuildBar ? 'A1' : 'D2'), stepDur * 1.5, 0.32);
-    }
-
-    // Accelerating snare & war-drum build into drop
-    if (isFinalBuildBar) {
-      if (step >= 8 || step % 4 === 0) {
-        this.playSnare(time, 0.16 + step * 0.025);
+      this.updateDrone(time, spec.drone, 310 + (bar % 3) * 45, 0.125);
+      if (spec.bell) {
+        this.playTempleBell(time, freq(spec.bell), 0.15, 3.2);
       }
-      if (step === 12 || step === 14) {
-        this.playWarTom(time, 0.46, 88);
-      }
+    }
+
+    // Sparse meditative bendir frame drum + subtle rim taps
+    if (step === 0 || step === 10) {
+      this.playFrameDrum(time, step === 0 ? 0.42 : 0.24, step === 0 ? 78 : 102, false);
+    }
+    if (step === 6 || step === 14) {
+      this.playFrameDrum(time, 0.15, 190, true);
+    }
+
+    // Modal Oud arpeggio weaving through the catacombs
+    const oudNote = OUD_DORIAN_PATTERN[step];
+    if (oudNote) {
+      this.playOudPluck(time, freq(oudNote), stepDur * 3.4, 0.21);
     } else if (step === 4 || step === 12) {
-      this.playWarTom(time, 0.34, 78);
+      const chordTone = spec.chord[step === 4 ? 1 : 2];
+      this.playOudPluck(time, freq(chordTone), stepDur * 2.8, 0.12);
+    }
+
+    // Lonely breathy Duduk / Ney flute echoing every alternate 2-bar phrase
+    if (bar % 4 < 2) {
+      const phraseIdx = (bar % 2) * 16 + step;
+      const fluteNote = DUDUK_DORIAN_EXPLORE[phraseIdx];
+      if (fluteNote) {
+        this.playDudukNote(time, freq(fluteNote), stepDur * 4.5, 0.19);
+      }
     }
   }
 
-  private scheduleCombatStep(time: number, stepDur: number): void {
-    const bar = this.barIndex;
+  // 1-bar ritual ignition build before Dragon combat starts
+  private scheduleRitualIgnitionStep(time: number, stepDur: number): void {
     const step = this.stepInBar;
-    const chord = COMBAT_CHORDS[bar];
+    if (step === 0) {
+      this.updateDrone(time, 'D2', 920, 0.18);
+      this.playFuneralGong(time, 0.55, 73.42);
+    }
+    if (step % 2 === 0) {
+      this.playFrameDrum(time, 0.45 + step * 0.025, 76 + step * 3, false);
+    }
+    if (step >= 8) {
+      this.playFrameDrum(time, 0.35 + (step - 8) * 0.04, 170, true);
+    }
+    if (step % 4 === 0) {
+      this.playOudPluck(time, freq(step < 8 ? 'D3' : 'A3'), stepDur * 2.2, 0.26);
+    }
+  }
+
+  // Stage 1 Dragon Battle — Intense Ancient Dark Folklore (Hijaz / Phrygian Dominant)
+  private scheduleDragonFolkloreStep(time: number, stepDur: number): void {
+    const bar = this.barIndex % HIJAZ_BARS.length;
+    const step = this.stepInBar;
+    const spec = HIJAZ_BARS[bar];
     const isDropBar = bar === 8 || bar === 9;
     const isSurge = bar >= 10;
     const highIntensity = this.mode === 'phase2' || this.mode === 'last_dance';
 
-    // Update sustained dark strings & sweeps at bar boundaries
     if (step === 0) {
       if (bar === 0 || bar === 10) {
-        this.playCrash(time, isSurge ? 0.5 : 0.38);
+        this.playFuneralGong(time, isSurge ? 0.52 : 0.38, freq(spec.drone));
       }
-      if (bar === 8) {
-        // Dramatic drop: clamp string filter dark then slowly bloom
-        this.updateStrings(time, chord.pad[0], 310, 0.13);
-      } else if (bar === 9) {
-        // Dramatic swell upward before the heroic surge
-        this.updateStrings(time, chord.pad[0], 2500, 0.2);
-      } else {
-        const cutoff = isSurge ? 1650 : highIntensity ? 1350 : 980;
-        this.updateStrings(time, chord.pad[0], cutoff, isSurge ? 0.19 : 0.15);
+      if (spec.bell) {
+        this.playTempleBell(time, freq(spec.bell), highIntensity ? 0.2 : 0.15, 2.4);
       }
+      const cutoff = isDropBar ? (bar === 9 ? 1150 : 280) : isSurge ? 920 : highIntensity ? 760 : 540;
+      const lvl = isDropBar ? 0.14 : isSurge ? 0.2 : 0.17;
+      this.updateDrone(time, spec.drone, cutoff, lvl);
     }
 
-    // 1. DRAMATIC DROP & TENSION SWELL (Bars 8-9)
+    // Dramatic folklore drop & ritual build (Bars 8-9)
     if (isDropBar) {
-      // Heartbeat pulse + ominous war toms
-      if (step === 0 || step === 3 || step === 8 || step === 11) {
-        this.playKick(time, step === 0 ? 0.82 : 0.5, 58);
+      if (step === 0 || step === 6 || step === 10) {
+        this.playFrameDrum(time, 0.65, 68, false);
       }
-      if (step === 0 || step === 6 || (bar === 8 && step === 12)) {
-        this.playWarTom(time, 0.44, step === 0 ? 70 : 86);
-      }
-      // Deep pulsing bass pedal
-      if (step % 4 === 0 || (bar === 9 && step % 2 === 0)) {
-        this.playSynthBass(time, freq(chord.bass), stepDur * 2.2, bar === 9 ? 0.36 : 0.28);
-      }
-      // Dramatic brass swell hit on Bar 9
-      if (bar === 9 && step === 0) {
-        this.playBrassStab(time, chord.brass, stepDur * 10, 0.28);
-      }
-      // Accelerating 16th snare roll on second half of Bar 9 surging back to full power
       if (bar === 9 && step >= 8) {
-        const ramp = (step - 7) / 8;
-        this.playSnare(time, 0.18 + ramp * 0.48);
-        if (step >= 12) {
-          this.playWarTom(time, 0.3 + ramp * 0.22, 82 + step * 2);
-        }
+        this.playFrameDrum(time, 0.32 + (step - 7) * 0.05, 110 + step * 5, step % 2 === 1);
+      }
+      if (step === 0 || step === 8) {
+        this.playBowedChord(time, spec.chord, stepDur * 7.5, 0.22);
       }
       return;
     }
 
-    // 2. DRIVING PUNCHY PERCUSSION & WAR DRUMS
-    const kickHit =
+    // 1. Ritual Frame Drums (Bendir / Daf / War Drum — Middle-Eastern / ancient tribal cadence)
+    const bassHit =
       step === 0 ||
       step === 3 ||
       step === 6 ||
-      step === 8 ||
       step === 10 ||
-      step === 14 ||
-      ((highIntensity || isSurge) && (step === 2 || step === 11));
-    if (kickHit) {
-      const vel = step === 0 || step === 8 ? 0.92 : 0.68;
-      this.playKick(time, vel, step === 0 ? 64 : 58);
+      (highIntensity && (step === 8 || step === 14));
+    if (bassHit) {
+      const accent = step === 0 || step === 10 ? 0.85 : 0.56;
+      this.playFrameDrum(time, accent, step === 0 ? 68 : 82, false);
     }
 
-    const snareHit =
+    const slapHit =
       step === 4 ||
       step === 12 ||
-      (bar % 2 === 1 && (step === 14 || step === 15)) ||
-      (bar === 7 && step >= 12);
-    if (snareHit) {
-      const vel = step === 4 || step === 12 ? 0.68 : 0.38;
-      this.playSnare(time, vel);
+      step === 14 ||
+      ((highIntensity || isSurge) && (step === 2 || step === 7 || step === 15));
+    if (slapHit) {
+      const vel = step === 4 || step === 12 ? 0.44 : 0.24;
+      this.playFrameDrum(time, vel, step === 4 || step === 12 ? 195 : 240, true);
     }
 
-    // War drums on heroic syncopations
-    if (step === 0 || step === 6 || (isSurge && (step === 10 || step === 14))) {
-      this.playWarTom(time, step === 0 ? 0.48 : 0.35, step === 6 ? 94 : 74);
-    }
-
-    // Urgent crisp hi-hats
-    if (step % 2 === 0 || highIntensity || isSurge) {
-      const open = step === 14;
-      const hatVol = step % 4 === 2 ? 0.16 : step % 2 === 0 ? 0.1 : 0.06;
-      this.playHiHat(time, hatVol, open);
-    }
-
-    // 3. PULSING LOW SYNTH BASS & GRITTY ELECTRIC UNDERTONES
-    const bassFreq = freq(chord.bass);
-    const octaveStep = step % 4 === 2 || step === 15;
-    const playBass = step % 2 === 0 || highIntensity || isSurge || step === 3 || step === 11;
-    if (playBass) {
-      const f = octaveStep ? bassFreq * 2 : bassFreq;
-      const accent = step % 4 === 0 ? 0.42 : 0.28;
-      this.playSynthBass(time, f, stepDur * 0.9, accent);
-    }
-
-    // 4. SHARP DRAMATIC BRASS STABS
-    const brassHit =
-      step === 0 ||
-      step === 6 ||
-      step === 10 ||
-      (bar % 2 === 1 && step === 14);
-    if (brassHit) {
-      const stabLen = step === 0 ? stepDur * 3.8 : stepDur * 2.1;
-      const stabVol = step === 0 ? 0.3 : 0.22;
-      this.playBrassStab(time, chord.brass, stabLen, stabVol);
-    }
-
-    // 5. SUBTLE RETRO CHIPTUNE / SYNTH-ROCK ACCENTS
-    const phraseStep = (bar % 2) * 16 + step;
-    let leadNote: string | null = null;
-    if (bar < 2) leadNote = LEAD_A_1[phraseStep];
-    else if (bar < 4) leadNote = LEAD_A_2[phraseStep];
-    else if (bar < 8) leadNote = LEAD_A_3[phraseStep];
-    else if (bar < 12) leadNote = LEAD_SURGE_1[phraseStep];
-    else leadNote = LEAD_SURGE_2[phraseStep];
-
-    if (leadNote) {
-      const baseF = freq(leadNote);
-      const leadF = this.mode === 'last_dance' ? baseF * 2 : baseF;
-      this.playLeadNote(time, leadF, stepDur * 1.75, isSurge ? 0.18 : 0.14);
+    // 2. Modal Oud / Lute rapid folk ostinato
+    const oudNote = OUD_HIJAZ_PATTERN[step];
+    if (oudNote) {
+      const accent = step % 4 === 0 ? 0.28 : 0.19;
+      this.playOudPluck(time, freq(oudNote), stepDur * 1.9, accent);
     } else if ((highIntensity || isSurge) && step % 2 === 1) {
-      // Subtle rapid retro arpeggio shimmer underneath
-      const arpNote = chord.brass[step % 3];
-      this.playLeadNote(time, freq(arpNote) * 2, stepDur * 0.65, 0.055);
+      const chordTone = spec.chord[step % 3];
+      this.playOudPluck(time, freq(chordTone), stepDur * 1.15, 0.12);
+    }
+
+    // 3. Bowed Folk Strings / Hurdy-Gurdy swells on strong accents
+    if (step === 0 || (isSurge && step === 8)) {
+      this.playBowedChord(time, spec.chord, stepDur * 6.5, isSurge ? 0.22 : 0.16);
+    }
+
+    // 4. Haunting Breathy Duduk / Ney Flute melody
+    const phraseStep = (bar % 2) * 16 + step;
+    let dudukNote: string | null = null;
+    if (bar < 4) dudukNote = DUDUK_HIJAZ_A[phraseStep];
+    else if (bar < 8) dudukNote = DUDUK_HIJAZ_B[phraseStep];
+    else dudukNote = DUDUK_SURGE[phraseStep];
+
+    if (dudukNote) {
+      const baseF = freq(dudukNote);
+      const targetF = this.mode === 'last_dance' ? baseF * 1.0 : baseF;
+      this.playDudukNote(time, targetF, stepDur * 2.9, isSurge ? 0.24 : 0.2);
     }
   }
 
-  // --- SYNTHESIS VOICES ---
+  // NightBorne Final Boss — Gothic Funeral Bell + Ancient Phrygian Doom Folklore
+  private scheduleNightBorneStep(time: number, stepDur: number): void {
+    const bar = this.barIndex % NIGHTBORNE_BARS.length;
+    const step = this.stepInBar;
+    const spec = NIGHTBORNE_BARS[bar];
+    const p2 = this.mode === 'nightborne_phase2';
 
-  private updateStrings(time: number, rootNote: string, cutoffHz: number, level: number): void {
-    if (!this.stringFilter || !this.stringGain || this.stringOscs.length < 4) return;
+    if (step === 0) {
+      this.updateDrone(time, spec.drone, p2 ? 840 : 520, p2 ? 0.22 : 0.18);
+      if (bar % 4 === 0) {
+        // Ominous Undertaker-style deep funeral gong every 4 bars
+        this.playFuneralGong(time, p2 ? 0.72 : 0.56, 65.41);
+      } else if (spec.bell) {
+        this.playTempleBell(time, freq(spec.bell), 0.22, 3.0);
+      }
+      this.playBowedChord(time, spec.chord, stepDur * 8.5, p2 ? 0.25 : 0.19);
+    }
+
+    // Heavy funereal war drums
+    const doomDrum =
+      step === 0 ||
+      step === 6 ||
+      step === 8 ||
+      (p2 && (step === 3 || step === 10 || step === 14));
+    if (doomDrum) {
+      this.playFrameDrum(time, step === 0 ? 0.92 : 0.62, step === 0 ? 58 : 74, false);
+    }
+    if (step === 4 || step === 12 || (p2 && (step === 11 || step === 15))) {
+      this.playFrameDrum(time, 0.42, 180, true);
+    }
+
+    // Plucked dark Oud tritone/Phrygian riff
+    const oudNote = OUD_NIGHTBORNE_PATTERN[step];
+    if (oudNote) {
+      this.playOudPluck(time, freq(oudNote), stepDur * 2.1, p2 ? 0.27 : 0.22);
+    }
+
+    // Mourning Duduk crying over the void
+    const phraseStep = (bar % 2) * 16 + step;
+    const dudukNote = DUDUK_NIGHTBORNE[phraseStep];
+    if (dudukNote) {
+      this.playDudukNote(time, freq(dudukNote), stepDur * 3.4, p2 ? 0.25 : 0.21);
+    }
+  }
+
+  // --- ANCIENT FOLKLORE SYNTHESIS VOICES ---
+
+  private updateDrone(time: number, rootNote: string, cutoffHz: number, level: number): void {
+    if (!this.droneFilter || !this.droneGain || this.droneOscs.length < 4) return;
     const base = freq(rootNote);
     const mults = [1, 1, 1.5, 0.5];
     for (let i = 0; i < 4; i++) {
-      this.stringOscs[i].frequency.setTargetAtTime(base * mults[i], time, 0.06);
+      this.droneOscs[i].frequency.setTargetAtTime(base * mults[i], time, 0.08);
     }
-    this.stringFilter.frequency.setTargetAtTime(cutoffHz, time, 0.42);
-    this.stringGain.gain.setTargetAtTime(level, time, 0.18);
+    this.droneFilter.frequency.setTargetAtTime(cutoffHz, time, 0.45);
+    this.droneGain.gain.setTargetAtTime(level, time, 0.22);
   }
 
-  private playKick(time: number, velocity: number, baseEndHz: number): void {
-    if (!this.ctx || !this.dryBus) return;
+  // Breathy ancient Duduk / Ney flute with expressive vibrato & cavernous reverb
+  private playDudukNote(time: number, hz: number, dur: number, velocity: number): void {
+    if (!this.ctx || !this.dryBus || !this.cavernBus) return;
     const ctx = this.ctx;
 
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(145, time);
-    osc.frequency.exponentialRampToValueAtTime(Math.max(36, baseEndHz * 0.72), time + 0.085);
-
-    gain.gain.setValueAtTime(0.001, time);
-    gain.gain.linearRampToValueAtTime(0.65 * velocity, time + 0.004);
-    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.19);
-
-    // Punchy beater click
-    const click = ctx.createOscillator();
-    const clickGain = ctx.createGain();
-    click.type = 'triangle';
-    click.frequency.setValueAtTime(920, time);
-    click.frequency.exponentialRampToValueAtTime(140, time + 0.018);
-    clickGain.gain.setValueAtTime(0.22 * velocity, time);
-    clickGain.gain.exponentialRampToValueAtTime(0.001, time + 0.022);
-
-    osc.connect(gain);
-    gain.connect(this.dryBus);
-    click.connect(clickGain);
-    clickGain.connect(this.dryBus);
-
-    osc.start(time);
-    osc.stop(time + 0.21);
-    click.start(time);
-    click.stop(time + 0.025);
-  }
-
-  private playSnare(time: number, velocity: number): void {
-    if (!this.ctx || !this.dryBus || !this.reverbBus) return;
-    const ctx = this.ctx;
-
-    const noise = ctx.createBufferSource();
-    noise.buffer = this.getNoiseBuffer(ctx);
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(1850, time);
-    bp.Q.value = 0.9;
-
-    const nGain = ctx.createGain();
-    nGain.gain.setValueAtTime(0.42 * velocity, time);
-    nGain.gain.exponentialRampToValueAtTime(0.001, time + 0.14);
-
-    noise.connect(bp);
-    bp.connect(nGain);
-    nGain.connect(this.dryBus);
-    nGain.connect(this.reverbBus);
-
+    // Warm reed/flute body (triangle + soft sawtooth formant)
     const body = ctx.createOscillator();
-    const bGain = ctx.createGain();
     body.type = 'triangle';
-    body.frequency.setValueAtTime(210, time);
-    body.frequency.exponentialRampToValueAtTime(108, time + 0.06);
-    bGain.gain.setValueAtTime(0.32 * velocity, time);
-    bGain.gain.exponentialRampToValueAtTime(0.001, time + 0.09);
+    body.frequency.setValueAtTime(hz * 0.985, time);
+    body.frequency.exponentialRampToValueAtTime(hz, time + 0.055);
 
-    body.connect(bGain);
-    bGain.connect(this.dryBus);
+    const reed = ctx.createOscillator();
+    reed.type = 'sawtooth';
+    reed.frequency.setValueAtTime(hz * 0.985, time);
+    reed.frequency.exponentialRampToValueAtTime(hz, time + 0.055);
 
-    noise.start(time);
-    noise.stop(time + 0.15);
+    // Expressive folk vibrato (~5.2 Hz) blooming slightly after note attack
+    const vib = ctx.createOscillator();
+    const vibGain = ctx.createGain();
+    vib.type = 'sine';
+    vib.frequency.value = 5.2;
+    vibGain.gain.setValueAtTime(0.5, time);
+    vibGain.gain.linearRampToValueAtTime(hz * 0.014, time + Math.min(0.28, dur * 0.45));
+    vib.connect(vibGain);
+    vibGain.connect(body.frequency);
+    vibGain.connect(reed.frequency);
+
+    // Warm wooden reed bandpass/lowpass formant
+    const formant = ctx.createBiquadFilter();
+    formant.type = 'bandpass';
+    formant.frequency.setValueAtTime(Math.min(2200, hz * 2.1), time);
+    formant.Q.value = 1.7;
+
+    const reedMix = ctx.createGain();
+    reedMix.gain.value = 0.28;
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.001, time);
+    env.gain.linearRampToValueAtTime(velocity, time + 0.065);
+    env.gain.setValueAtTime(velocity * 0.85, time + Math.max(0.08, dur * 0.72));
+    env.gain.exponentialRampToValueAtTime(0.001, time + dur);
+
+    // Subtle breath air layer
+    const breath = ctx.createBufferSource();
+    breath.buffer = this.getNoiseBuffer(ctx);
+    const breathBp = ctx.createBiquadFilter();
+    breathBp.type = 'bandpass';
+    breathBp.frequency.setValueAtTime(Math.min(3400, hz * 3.1), time);
+    breathBp.Q.value = 2.6;
+    const breathGain = ctx.createGain();
+    breathGain.gain.setValueAtTime(0.001, time);
+    breathGain.gain.linearRampToValueAtTime(velocity * 0.16, time + 0.04);
+    breathGain.gain.exponentialRampToValueAtTime(0.001, time + dur * 0.85);
+
+    body.connect(formant);
+    reed.connect(reedMix);
+    reedMix.connect(formant);
+    formant.connect(env);
+    env.connect(this.dryBus);
+    env.connect(this.cavernBus);
+
+    breath.connect(breathBp);
+    breathBp.connect(breathGain);
+    breathGain.connect(this.cavernBus);
+
     body.start(time);
-    body.stop(time + 0.1);
+    body.stop(time + dur + 0.04);
+    reed.start(time);
+    reed.stop(time + dur + 0.04);
+    vib.start(time);
+    vib.stop(time + dur + 0.04);
+    breath.start(time);
+    breath.stop(time + dur + 0.04);
   }
 
-  private playWarTom(time: number, velocity: number, pitchHz: number): void {
-    if (!this.ctx || !this.dryBus || !this.reverbBus) return;
+  // Modal Oud / Lute wood-body plucked string
+  private playOudPluck(time: number, hz: number, dur: number, velocity: number): void {
+    if (!this.ctx || !this.dryBus || !this.cavernBus) return;
     const ctx = this.ctx;
 
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(pitchHz * 1.45, time);
-    osc.frequency.exponentialRampToValueAtTime(pitchHz * 0.65, time + 0.22);
+    const osc1 = ctx.createOscillator();
+    osc1.type = 'triangle';
+    osc1.frequency.setValueAtTime(hz, time);
 
+    const osc2 = ctx.createOscillator();
+    osc2.type = 'sawtooth';
+    osc2.frequency.setValueAtTime(hz, time);
+    osc2.detune.value = 5;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(Math.min(3800, hz * 5.2), time);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(320, hz * 1.4), time + Math.min(0.28, dur));
+    filter.Q.value = 1.5;
+
+    const sawMix = ctx.createGain();
+    sawMix.gain.value = 0.42;
+
+    const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.001, time);
-    gain.gain.linearRampToValueAtTime(0.55 * velocity, time + 0.008);
-    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.28);
-
-    osc.connect(gain);
-    gain.connect(this.dryBus);
-    gain.connect(this.reverbBus);
-
-    osc.start(time);
-    osc.stop(time + 0.3);
-  }
-
-  private playHiHat(time: number, velocity: number, open: boolean): void {
-    if (!this.ctx || !this.dryBus) return;
-    const ctx = this.ctx;
-
-    const noise = ctx.createBufferSource();
-    noise.buffer = this.getNoiseBuffer(ctx);
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.setValueAtTime(6800, time);
-
-    const dur = open ? 0.14 : 0.045;
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(velocity, time);
+    gain.gain.linearRampToValueAtTime(velocity, time + 0.005);
     gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
 
-    noise.connect(hp);
-    hp.connect(gain);
+    osc1.connect(filter);
+    osc2.connect(sawMix);
+    sawMix.connect(filter);
+    filter.connect(gain);
     gain.connect(this.dryBus);
+    gain.connect(this.cavernBus);
 
-    noise.start(time);
-    noise.stop(time + dur + 0.01);
+    osc1.start(time);
+    osc1.stop(time + dur + 0.03);
+    osc2.start(time);
+    osc2.stop(time + dur + 0.03);
   }
 
-  private playCrash(time: number, velocity: number): void {
-    if (!this.ctx || !this.dryBus || !this.reverbBus) return;
-    const ctx = this.ctx;
-
-    const noise = ctx.createBufferSource();
-    noise.buffer = this.getNoiseBuffer(ctx);
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.setValueAtTime(3800, time);
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.001, time);
-    gain.gain.linearRampToValueAtTime(0.32 * velocity, time + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.001, time + 0.95);
-
-    noise.connect(hp);
-    hp.connect(gain);
-    gain.connect(this.dryBus);
-    gain.connect(this.reverbBus);
-
-    noise.start(time);
-    noise.stop(time + 1.0);
-  }
-
-  private playSynthBass(time: number, hz: number, dur: number, velocity: number): void {
-    if (!this.ctx || !this.bassDriveBus || !this.dryBus) return;
-    const ctx = this.ctx;
-
-    // Gritty electric/sawtooth bass undertone through saturation
-    const saw = ctx.createOscillator();
-    saw.type = 'sawtooth';
-    saw.frequency.setValueAtTime(hz, time);
-
-    // Clean sub weight underneath
-    const sub = ctx.createOscillator();
-    sub.type = 'triangle';
-    sub.frequency.setValueAtTime(hz, time);
-
-    const driveGain = ctx.createGain();
-    driveGain.gain.setValueAtTime(0.001, time);
-    driveGain.gain.linearRampToValueAtTime(0.32 * velocity, time + 0.008);
-    driveGain.gain.exponentialRampToValueAtTime(0.001, time + dur);
-
-    const subGain = ctx.createGain();
-    subGain.gain.setValueAtTime(0.001, time);
-    subGain.gain.linearRampToValueAtTime(0.45 * velocity, time + 0.006);
-    subGain.gain.exponentialRampToValueAtTime(0.001, time + dur);
-
-    saw.connect(driveGain);
-    driveGain.connect(this.bassDriveBus);
-
-    sub.connect(subGain);
-    subGain.connect(this.dryBus);
-
-    saw.start(time);
-    saw.stop(time + dur + 0.02);
-    sub.start(time);
-    sub.stop(time + dur + 0.02);
-  }
-
-  private playBrassStab(time: number, notes: [string, string, string], dur: number, velocity: number): void {
-    if (!this.ctx || !this.dryBus || !this.reverbBus) return;
+  // Bowed dark folk string chord swell (viola / cello ensemble)
+  private playBowedChord(
+    time: number,
+    notes: [string, string, string],
+    dur: number,
+    velocity: number,
+  ): void {
+    if (!this.ctx || !this.dryBus || !this.cavernBus) return;
     const ctx = this.ctx;
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(520, time);
-    filter.frequency.exponentialRampToValueAtTime(2400, time + 0.035);
-    filter.frequency.exponentialRampToValueAtTime(760, time + dur);
-    filter.Q.value = 1.4;
+    filter.frequency.setValueAtTime(420, time);
+    filter.frequency.exponentialRampToValueAtTime(1450, time + dur * 0.35);
+    filter.frequency.exponentialRampToValueAtTime(520, time + dur);
+    filter.Q.value = 1.2;
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.001, time);
-    gain.gain.linearRampToValueAtTime(velocity, time + 0.022);
+    gain.gain.linearRampToValueAtTime(velocity, time + Math.min(0.18, dur * 0.25));
     gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
 
     filter.connect(gain);
     gain.connect(this.dryBus);
-    gain.connect(this.reverbBus);
+    gain.connect(this.cavernBus);
 
     for (let i = 0; i < notes.length; i++) {
       const osc = ctx.createOscillator();
       osc.type = 'sawtooth';
-      const targetHz = freq(notes[i]);
-      osc.frequency.setValueAtTime(targetHz * 0.985, time);
-      osc.frequency.linearRampToValueAtTime(targetHz, time + 0.028);
-      osc.detune.value = (i - 1) * 7;
+      osc.frequency.setValueAtTime(freq(notes[i]), time);
+      osc.detune.value = (i - 1) * 8;
       osc.connect(filter);
       osc.start(time);
-      osc.stop(time + dur + 0.03);
+      osc.stop(time + dur + 0.04);
     }
   }
 
-  private playLeadNote(time: number, hz: number, dur: number, velocity: number): void {
-    if (!this.ctx || !this.dryBus || !this.reverbBus) return;
+  // Ritual Frame Drum (Bendir / Daf — deep skin Dum or crisp palm/rim Tek)
+  private playFrameDrum(time: number, velocity: number, pitchHz: number, isRimTek: boolean): void {
+    if (!this.ctx || !this.dryBus || !this.cavernBus) return;
     const ctx = this.ctx;
 
-    // Subtle retro chiptune / synth-rock square + saw blend
-    const sq = ctx.createOscillator();
-    sq.type = 'square';
-    sq.frequency.setValueAtTime(hz, time);
+    if (!isRimTek) {
+      // Deep skin "Dum" resonance
+      const body = ctx.createOscillator();
+      const bGain = ctx.createGain();
+      body.type = 'sine';
+      body.frequency.setValueAtTime(pitchHz * 1.55, time);
+      body.frequency.exponentialRampToValueAtTime(Math.max(42, pitchHz * 0.72), time + 0.14);
 
-    const saw = ctx.createOscillator();
-    saw.type = 'sawtooth';
-    saw.frequency.setValueAtTime(hz, time);
-    saw.detune.value = 8;
+      bGain.gain.setValueAtTime(0.001, time);
+      bGain.gain.linearRampToValueAtTime(0.62 * velocity, time + 0.007);
+      bGain.gain.exponentialRampToValueAtTime(0.001, time + 0.28);
 
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(3200, time);
-    filter.frequency.exponentialRampToValueAtTime(1400, time + dur);
+      body.connect(bGain);
+      bGain.connect(this.dryBus);
+      bGain.connect(this.cavernBus);
+      body.start(time);
+      body.stop(time + 0.3);
 
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.001, time);
-    gain.gain.linearRampToValueAtTime(velocity, time + 0.008);
-    gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
+      // Soft warm palm transient
+      const skin = ctx.createBufferSource();
+      skin.buffer = this.getNoiseBuffer(ctx);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'bandpass';
+      lp.frequency.setValueAtTime(520, time);
+      lp.Q.value = 1.2;
+      const sGain = ctx.createGain();
+      sGain.gain.setValueAtTime(0.24 * velocity, time);
+      sGain.gain.exponentialRampToValueAtTime(0.001, time + 0.06);
+      skin.connect(lp);
+      lp.connect(sGain);
+      sGain.connect(this.dryBus);
+      skin.start(time);
+      skin.stop(time + 0.07);
+    } else {
+      // Crisp frame-drum rim "Tek" / Daf jingle
+      const rim = ctx.createBufferSource();
+      rim.buffer = this.getNoiseBuffer(ctx);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2400, time);
+      bp.Q.value = 1.8;
+      const rGain = ctx.createGain();
+      rGain.gain.setValueAtTime(0.32 * velocity, time);
+      rGain.gain.exponentialRampToValueAtTime(0.001, time + 0.085);
 
-    sq.connect(filter);
-    saw.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.dryBus);
-    gain.connect(this.reverbBus);
+      rim.connect(bp);
+      bp.connect(rGain);
+      rGain.connect(this.dryBus);
+      rGain.connect(this.cavernBus);
+      rim.start(time);
+      rim.stop(time + 0.095);
 
-    sq.start(time);
-    sq.stop(time + dur + 0.02);
-    saw.start(time);
-    saw.stop(time + dur + 0.02);
+      const tap = ctx.createOscillator();
+      const tGain = ctx.createGain();
+      tap.type = 'triangle';
+      tap.frequency.setValueAtTime(pitchHz * 1.4, time);
+      tap.frequency.exponentialRampToValueAtTime(pitchHz * 0.85, time + 0.045);
+      tGain.gain.setValueAtTime(0.22 * velocity, time);
+      tGain.gain.exponentialRampToValueAtTime(0.001, time + 0.06);
+      tap.connect(tGain);
+      tGain.connect(this.dryBus);
+      tap.start(time);
+      tap.stop(time + 0.07);
+    }
   }
 
-  private playIntroPluck(time: number, hz: number, dur: number): void {
-    if (!this.ctx || !this.dryBus || !this.reverbBus) return;
+  // Distant eerie ancient temple / cathedral bell
+  private playTempleBell(time: number, baseHz: number, velocity: number, dur: number): void {
+    if (!this.ctx || !this.cavernBus || !this.dryBus) return;
     const ctx = this.ctx;
+    const ratios = [1.0, 2.01, 2.756, 3.89];
+    const gains = [0.55, 0.28, 0.16, 0.09];
 
-    const osc = ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(hz, time);
+    for (let i = 0; i < ratios.length; i++) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(baseHz * ratios[i], time);
+      g.gain.setValueAtTime(0.001, time);
+      g.gain.linearRampToValueAtTime(velocity * gains[i], time + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0008, time + dur / (1 + i * 0.45));
+      osc.connect(g);
+      g.connect(this.cavernBus);
+      if (i === 0) g.connect(this.dryBus);
+      osc.start(time);
+      osc.stop(time + dur + 0.05);
+    }
+  }
 
-    const sq = ctx.createOscillator();
-    sq.type = 'square';
-    sq.frequency.setValueAtTime(hz * 2, time);
+  // Deep ominous Undertaker-style Funeral Gong / Cathedral Toll
+  private playFuneralGong(time: number, velocity: number, baseHz: number): void {
+    if (!this.ctx || !this.dryBus || !this.cavernBus) return;
+    const ctx = this.ctx;
+    const partials = [
+      { mult: 1.0, amp: 0.65, dec: 3.4 },
+      { mult: 1.49, amp: 0.42, dec: 2.8 },
+      { mult: 2.02, amp: 0.34, dec: 2.3 },
+      { mult: 2.76, amp: 0.24, dec: 1.9 },
+      { mult: 3.91, amp: 0.16, dec: 1.4 },
+      { mult: 5.42, amp: 0.1, dec: 0.9 },
+    ];
 
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(1600, time);
-    filter.frequency.exponentialRampToValueAtTime(360, time + dur);
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.001, time);
-    gain.gain.linearRampToValueAtTime(0.11, time + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.001, time + dur);
-
-    osc.connect(filter);
-    sq.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.dryBus);
-    gain.connect(this.reverbBus);
-
-    osc.start(time);
-    osc.stop(time + dur + 0.02);
-    sq.start(time);
-    sq.stop(time + dur + 0.02);
+    for (const p of partials) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = p.mult <= 1.5 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(baseHz * p.mult, time);
+      osc.frequency.exponentialRampToValueAtTime(baseHz * p.mult * 0.985, time + p.dec);
+      g.gain.setValueAtTime(0.001, time);
+      g.gain.linearRampToValueAtTime(velocity * p.amp * 0.55, time + 0.018);
+      g.gain.exponentialRampToValueAtTime(0.0006, time + p.dec);
+      osc.connect(g);
+      g.connect(this.dryBus);
+      g.connect(this.cavernBus);
+      osc.start(time);
+      osc.stop(time + p.dec + 0.05);
+    }
   }
 }
 

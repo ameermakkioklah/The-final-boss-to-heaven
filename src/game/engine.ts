@@ -23,7 +23,9 @@ import {
   type HudSnapshot,
   type SuperSkillType,
   type WeaponType,
+  type WeaponWeightClass,
 } from './types';
+import { bossMusic } from './music';
 import { cutsceneVoice } from './voice';
 import {
   ARENA_HEIGHT,
@@ -31,11 +33,21 @@ import {
   ARENA_WIDTH,
   DUNGEON_CLIMBABLES,
   DUNGEON_ELEVATORS,
+  DUNGEON_HAZARD_POOLS,
   DUNGEON_PLATFORMS,
+  DUNGEON_SLOPES,
   DUNGEON_SOLID_BLOCKS,
-  DUNGEON_TOXIC_POOLS,
   DUNGEON_WORLD_HEIGHT,
   DUNGEON_WORLD_WIDTH,
+  SANCTUM_BOSS_GATE,
+  SANCTUM_MIN_X,
+  SANCTUM_MAX_X,
+  ZONE2_CHECKPOINT_BRAZIER,
+  ZONE2_RETURN_GATE,
+  getSlopeYAt,
+  getZone2BiomeAtX,
+  pickRandomRarePickups,
+  type ActiveRarePickup,
   type SolidBlock,
 } from './dungeonMap';
 import {
@@ -47,10 +59,15 @@ import {
   renderDungeonEmissives,
   type ActiveElevatorState,
 } from './dungeonRenderer';
+import {
+  DungeonEnemySystem,
+  type EnemyUpdateCallbacks,
+  type WarriorGrabPose,
+} from './dungeonEnemies';
 
-// ~33% zoomed-out wide FOV (480x270 16:9 native pixel buffer)
-export const VIEW_WIDTH = 480;
-export const VIEW_HEIGHT = 270;
+// Zoomed-out Dead Cells wide FOV (576x324 exact 16:9 native pixel buffer, +20% wider sightlines)
+export const VIEW_WIDTH = 576;
+export const VIEW_HEIGHT = 324;
 export const WORLD_WIDTH = DUNGEON_WORLD_WIDTH;
 export const WORLD_HEIGHT = DUNGEON_WORLD_HEIGHT;
 const BASE_GROUND_Y = 292;
@@ -105,13 +122,18 @@ const DROP_SPOTS: { x: number; y: number }[] = [
 ];
 
 interface WeaponSpec {
+  weightClass: WeaponWeightClass;
+  moveSpeedMult: number;
   reach: number;
   height: number;
   offsetY: number;
   baseDmg: [number, number, number];
   critMult: number;
-  durations: [number, number, number];
-  cooldowns: [number, number, number];
+  windups: [number, number, number];
+  actives: [number, number, number];
+  recoveries: [number, number, number];
+  postComboCooldown: number;
+  hitstop: number;
   knockback: number;
   smearColor: string;
   arcSpan: number;
@@ -120,77 +142,107 @@ interface WeaponSpec {
 
 const WEAPON_SPECS: Record<WeaponType, WeaponSpec> = {
   broadsword: {
-    reach: 16,
+    weightClass: 'balanced',
+    moveSpeedMult: 1.0,
+    reach: 17,
     height: 15,
     offsetY: 6,
-    baseDmg: [20, 22, 28],
+    baseDmg: [21, 24, 32],
     critMult: 1.5,
-    durations: [0.14, 0.14, 0.19],
-    cooldowns: [0.16, 0.16, 0.25],
-    knockback: 9,
+    windups: [0.132, 0.128, 0.155],
+    actives: [0.085, 0.085, 0.105],
+    recoveries: [0.135, 0.135, 0.215],
+    postComboCooldown: 0.24,
+    hitstop: 0.035,
+    knockback: 10,
     smearColor: '#66f2ff',
-    arcSpan: 9,
+    arcSpan: 10,
   },
   daggers: {
-    reach: 11,
+    weightClass: 'light',
+    moveSpeedMult: 1.06,
+    reach: 12,
     height: 13,
     offsetY: 7,
-    baseDmg: [14, 16, 22],
+    baseDmg: [14, 16, 23],
     critMult: 1.85,
-    durations: [0.095, 0.095, 0.13],
-    cooldowns: [0.11, 0.11, 0.18],
+    windups: [0.072, 0.068, 0.086],
+    actives: [0.064, 0.064, 0.082],
+    recoveries: [0.084, 0.084, 0.145],
+    postComboCooldown: 0.17,
+    hitstop: 0.022,
     knockback: 5,
     smearColor: '#34d399',
     arcSpan: 7,
   },
   spear: {
-    reach: 21,
+    weightClass: 'balanced',
+    moveSpeedMult: 1.0,
+    reach: 24,
     height: 9,
     offsetY: 10,
-    baseDmg: [19, 21, 27],
+    baseDmg: [20, 23, 30],
     critMult: 1.65,
-    durations: [0.15, 0.15, 0.2],
-    cooldowns: [0.18, 0.18, 0.26],
-    knockback: 11,
+    windups: [0.142, 0.138, 0.165],
+    actives: [0.09, 0.09, 0.11],
+    recoveries: [0.145, 0.145, 0.225],
+    postComboCooldown: 0.25,
+    hitstop: 0.036,
+    knockback: 12,
     smearColor: '#93c5fd',
     arcSpan: 7,
     isThrust: true,
   },
   axe: {
-    reach: 16,
-    height: 16,
-    offsetY: 6,
-    baseDmg: [25, 28, 36],
-    critMult: 1.5,
-    durations: [0.18, 0.18, 0.23],
-    cooldowns: [0.22, 0.22, 0.32],
-    knockback: 15,
+    weightClass: 'heavy',
+    moveSpeedMult: 0.85,
+    reach: 18,
+    height: 17,
+    offsetY: 5,
+    baseDmg: [35, 40, 54],
+    critMult: 1.55,
+    windups: [0.245, 0.255, 0.29],
+    actives: [0.105, 0.105, 0.125],
+    recoveries: [0.265, 0.275, 0.325],
+    postComboCooldown: 0.34,
+    hitstop: 0.062,
+    knockback: 18,
     smearColor: '#f57e25',
-    arcSpan: 11,
+    arcSpan: 12,
   },
   katana: {
-    reach: 18,
+    weightClass: 'light',
+    moveSpeedMult: 1.05,
+    reach: 19,
     height: 14,
     offsetY: 7,
-    baseDmg: [18, 21, 27],
-    critMult: 1.7,
-    durations: [0.12, 0.12, 0.17],
-    cooldowns: [0.14, 0.14, 0.21],
+    baseDmg: [18, 21, 29],
+    critMult: 1.72,
+    windups: [0.09, 0.086, 0.11],
+    actives: [0.075, 0.075, 0.095],
+    recoveries: [0.105, 0.105, 0.172],
+    postComboCooldown: 0.2,
+    hitstop: 0.028,
     knockback: 8,
     smearColor: '#a78bfa',
-    arcSpan: 10,
+    arcSpan: 11,
   },
   mace: {
-    reach: 15,
-    height: 16,
-    offsetY: 6,
-    baseDmg: [24, 27, 34],
-    critMult: 1.55,
-    durations: [0.19, 0.19, 0.25],
-    cooldowns: [0.23, 0.23, 0.33],
-    knockback: 16,
+    weightClass: 'heavy',
+    moveSpeedMult: 0.82,
+    reach: 17,
+    height: 17,
+    offsetY: 5,
+    baseDmg: [34, 39, 52],
+    critMult: 1.6,
+    windups: [0.27, 0.28, 0.31],
+    actives: [0.11, 0.11, 0.13],
+    recoveries: [0.28, 0.29, 0.34],
+    postComboCooldown: 0.36,
+    hitstop: 0.068,
+    knockback: 20,
     smearColor: '#ffd147',
-    arcSpan: 10,
+    arcSpan: 11,
   },
 };
 
@@ -452,6 +504,7 @@ interface EngineCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onBattleEnd: (summary: BattleSummary) => void;
   onDragonVictory?: (summary: BattleSummary) => void;
+  onZone2CheckpointUnlocked?: () => void;
   onDialogueChange?: (cue: DialogueCue | null) => void;
   onCutscenePhaseChange?: (phase: CutscenePhase) => void;
 }
@@ -489,11 +542,12 @@ export class PixelBattleEngine {
   private titleMode = true;
   private battleEnded = false;
   private endDelayTimer = 0;
-  private pendingWinner: 'warrior' | 'dragon' | null = null;
+  private pendingWinner: 'warrior' | 'dragon' | 'zone2_defeat' | 'nightborne_victory' | null = null;
   private dragonDefeated = false;
 
   private camX = 120;
   private camY = 58;
+  private camLookAheadX = 44;
 
   private heldLeft = false;
   private heldRight = false;
@@ -541,9 +595,14 @@ export class PixelBattleEngine {
   private lightningQueue: LightningStrike[] = [];
   private slashWaves: SlashWave[] = [];
 
-  // Combat & Action state
+  // Combat & Action state (Dead Cells / Blasphemous anti-spam WINDUP -> ACTIVE -> RECOVERY)
   private wComboStep = 0;
   private wComboWindow = 0;
+  private wAttackPhase: 'none' | 'windup' | 'active' | 'recovery' = 'none';
+  private wAttackPhaseTimer = 0;
+  private wAttackActiveDur = 0.085;
+  private wAttackRecoveryDur = 0.135;
+  private wPostComboCooldown = 0;
   private wAttackTimer = 0;
   private wAttackDuration = 0.14;
   private wAttackCooldown = 0;
@@ -572,6 +631,23 @@ export class PixelBattleEngine {
   private wOnElevatorId: string | null = null;
   private wToxicSplashAccum = 0;
   private elevators: ActiveElevatorState[] = [];
+
+  // Zone 2 Overhaul State (Rare One-Time Pickups, Single Post-Dragon Checkpoint, Enemies & Undertaker NightBorne)
+  private dungeonEnemies: DungeonEnemySystem = new DungeonEnemySystem();
+  private rarePickups: ActiveRarePickup[] = pickRandomRarePickups(4);
+  private wGrabPose: WarriorGrabPose | null = null;
+  private wBindEscapeCount = 0;
+  private wBrokeBindFlag = false;
+  private zone2AwakeningResetDone = false;
+  private zone2CheckpointX = ZONE2_CHECKPOINT_BRAZIER.x - 16;
+  private zone2CheckpointY = ZONE2_CHECKPOINT_BRAZIER.y - WARRIOR_FEET_OFFSET;
+  private zone2CheckpointLit = false;
+  private zone2CheckpointBannerTimer = 0;
+  private lastSafeX = ZONE2_CHECKPOINT_BRAZIER.x - 16;
+  private lastSafeY = ZONE2_CHECKPOINT_BRAZIER.y - WARRIOR_FEET_OFFSET;
+  private wPoisonTimer = 0;
+  private wPoisonTickAccum = 0;
+  private wHazardCooldown = 0;
 
   private cloakNodes: CloakNode[] = [];
 
@@ -704,8 +780,8 @@ export class PixelBattleEngine {
     this.emissiveCtx.imageSmoothingEnabled = false;
 
     this.bloomMidCanvas = document.createElement('canvas');
-    this.bloomMidCanvas.width = 60;
-    this.bloomMidCanvas.height = 34;
+    this.bloomMidCanvas.width = 72;
+    this.bloomMidCanvas.height = 41;
     const bmCtx = this.bloomMidCanvas.getContext('2d');
     if (!bmCtx) throw new Error('Could not initialize bloom mid canvas context');
     this.bloomMidCtx = bmCtx;
@@ -713,8 +789,8 @@ export class PixelBattleEngine {
     this.bloomMidCtx.imageSmoothingQuality = 'low';
 
     this.bloomCanvas = document.createElement('canvas');
-    this.bloomCanvas.width = 120;
-    this.bloomCanvas.height = 68;
+    this.bloomCanvas.width = 144;
+    this.bloomCanvas.height = 81;
     const bCtx = this.bloomCanvas.getContext('2d');
     if (!bCtx) throw new Error('Could not initialize bloom canvas context');
     this.bloomCtx = bCtx;
@@ -764,6 +840,7 @@ export class PixelBattleEngine {
       },
       onDragonDecapitate: () => {
         this.cutsceneDecapitated = true;
+        this.wAttackPhase = 'active';
         this.wAttackDuration = 0.22;
         this.wAttackTimer = 0.22;
         this.wComboStep = 3;
@@ -875,7 +952,9 @@ export class PixelBattleEngine {
     }));
   }
 
-  private buildBattleSummary(winner: 'warrior' | 'dragon'): BattleSummary {
+  private buildBattleSummary(
+    winner: 'warrior' | 'dragon' | 'zone2_defeat' | 'nightborne_victory'
+  ): BattleSummary {
     return {
       winner,
       durationSec: Math.max(1, Math.round(this.battleElapsed)),
@@ -919,8 +998,15 @@ export class PixelBattleEngine {
     });
     this.triggerDirectionalShake(1, 0, 4.2, 0.25);
 
+    // Immediately persist the Post-Dragon Zone 2 checkpoint unlock
+    this.zone2CheckpointLit = true;
+    this.callbacks.onZone2CheckpointUnlocked?.();
     this.callbacks.onDragonVictory?.(this.buildBattleSummary('warrior'));
     this.emitHud();
+  }
+
+  public setZone2CheckpointUnlocked(unlocked: boolean): void {
+    this.zone2CheckpointLit = unlocked;
   }
 
   public completeExploration(): void {
@@ -929,6 +1015,88 @@ export class PixelBattleEngine {
     this.battleEnded = true;
     this.pendingWinner = null;
     this.callbacks.onBattleEnd(this.buildBattleSummary('warrior'));
+  }
+
+  /**
+   * Starts or retries Zone 2 directly from the single Post-Dragon Entrance Checkpoint
+   * (normal non-awakened Warrior, full 250 HP & 5 heals, all Zone 2 enemies & NightBorne reset).
+   */
+  public startAtZone2Checkpoint(): void {
+    this.resetBattle(false);
+    this.cutscene.resetToIdle();
+    this.dragonDefeated = true;
+    this.zone2AwakeningResetDone = true;
+    this.zone2CheckpointLit = true;
+    this.zone2CheckpointBannerTimer = 0;
+    this.wGrabPose = null;
+    this.wBindEscapeCount = 0;
+    this.wBrokeBindFlag = false;
+    this.rarePickups = pickRandomRarePickups(4);
+
+    // Collapsed defeated Dragon resting in the smoldering Zone 1 ruins behind the player
+    this.dHp = 0;
+    this.dAiState = 'defeated';
+    this.dVx = 0;
+    this.dVy = 0;
+    this.dX = 780;
+    this.dY = getBaseFloorYAt(780 + WYVERN_W * 0.5) - WYVERN_H + 10;
+
+    // Spawn Warrior directly beside the Zone 2 Entrance Checkpoint Brazier facing east
+    const spawnX = ZONE2_CHECKPOINT_BRAZIER.x - 16;
+    const spawnY = ZONE2_CHECKPOINT_BRAZIER.y - WARRIOR_FEET_OFFSET;
+    this.zone2CheckpointX = spawnX;
+    this.zone2CheckpointY = spawnY;
+    this.wX = spawnX;
+    this.wY = spawnY;
+    this.wVx = 0;
+    this.wVy = 0;
+    this.wFacing = 1;
+    this.wGrounded = true;
+    this.wCoyoteTimer = 0.12;
+    this.wAirJumpsLeft = 1;
+    this.wMaxHp = BATTLE_CONFIG.warriorBaseHp;
+    this.wHp = BATTLE_CONFIG.warriorBaseHp;
+    this.wShield = 0;
+    this.wAwakened = false;
+    this.wAwakenedRisen = false;
+    this.wAwakeningTimer = 0;
+    this.wHealCharges = BATTLE_CONFIG.maxHealCharges;
+    this.wInvulnTimer = 0.9;
+    this.lastSafeX = spawnX;
+    this.lastSafeY = spawnY;
+
+    // Cleanly reset all Zone 2 enemies and NightBorne for a cohesive Dead Cells–style run
+    this.dungeonEnemies.reset();
+    this.initElevators();
+    this.camLookAheadX = 44;
+    this.camX = Math.max(0, Math.min(WORLD_WIDTH - VIEW_WIDTH, this.wX - VIEW_WIDTH * 0.38));
+    this.camY = Math.max(0, Math.min(WORLD_HEIGHT - VIEW_HEIGHT, this.wY - VIEW_HEIGHT * 0.52));
+    this.initCloak();
+    this.spawnHealParticles(ZONE2_CHECKPOINT_BRAZIER.x, ZONE2_CHECKPOINT_BRAZIER.y - 20);
+    sound.playHealChime();
+    this.lastEvent = { type: 'zone2_enter' };
+    this.emitHud();
+  }
+
+  /**
+   * Clean Zone 2 Retry: always respawns Warrior at the single Zone 2 Entrance Checkpoint.
+   */
+  public retryZone2(): void {
+    this.startAtZone2Checkpoint();
+  }
+
+  /**
+   * Optional Return to Zone 1: cleanly transitions back to the Dragon Arena and respawns
+   * the Armored Wyvern with full HP & phases while preserving the saved Zone 2 checkpoint.
+   */
+  public returnToZone1RefightDragon(): void {
+    const keepLit = this.zone2CheckpointLit;
+    this.resetBattle(false);
+    this.zone2CheckpointLit = keepLit;
+    this.spawnInfernalBurst(this.wX + 16, this.wY + 14, 16);
+    sound.playHealChime();
+    this.lastEvent = { type: 'return_zone1' };
+    this.emitHud();
   }
 
   private buildColorGradingLut(infernal: boolean): Uint8Array {
@@ -1189,16 +1357,30 @@ export class PixelBattleEngine {
     if (held && !this.heldDown) {
       const feetX = this.wX + 16;
       const feetY = this.wY + WARRIOR_FEET_OFFSET;
-      const inDungeon = this.dragonDefeated && feetX > 1360;
+      const inDungeon = this.dragonDefeated && feetX > 1350;
       const floorHere = inDungeon ? WORLD_HEIGHT - 8 : getBaseFloorYAt(feetX);
       if (this.wGrounded && !this.wClimbing && feetY < floorHere - 4) {
-        const onSolidMasonry =
-          inDungeon &&
-          DUNGEON_SOLID_BLOCKS.some(
-            (b) => feetX + 5 > b.x && feetX - 5 < b.x + b.w && Math.abs(feetY - b.y) <= 3
-          );
-        if (!onSolidMasonry) {
-          this.dropThroughTimer = 0.22;
+        const standingOnOneWayArena = PLATFORMS.some(
+          (p) => p.oneWay && feetX >= p.x - 5 && feetX <= p.x + p.w + 5 && Math.abs(feetY - p.y) <= 4
+        );
+        const standingOnOneWayDungeon =
+          this.dragonDefeated &&
+          (DUNGEON_PLATFORMS.some(
+            (p) =>
+              p.oneWay &&
+              feetX >= p.x - 5 &&
+              feetX <= p.x + p.w + 5 &&
+              Math.abs(feetY - (p.y + getBridgeSagAt(p, feetX))) <= 6
+          ) ||
+            DUNGEON_SLOPES.some(
+              (s) =>
+                s.oneWay &&
+                feetX >= Math.min(s.x1, s.x2) - 5 &&
+                feetX <= Math.max(s.x1, s.x2) + 5 &&
+                Math.abs(feetY - getSlopeYAt(s, feetX)) <= 10
+            ));
+        if (standingOnOneWayArena || standingOnOneWayDungeon) {
+          this.dropThroughTimer = 0.24;
           this.wGrounded = false;
         }
       } else if (
@@ -1215,46 +1397,110 @@ export class PixelBattleEngine {
 
   public triggerJump(): void {
     if (this.isCinematicLocked()) return;
+    if (this.wGrabPose?.active && this.wGrabPose.bound) {
+      this.registerBindEscapeStruggle();
+      return;
+    }
     this.jumpHeld = true;
-    this.jumpBuffer = 0.12;
+    this.jumpBuffer = 0.14;
   }
 
   public triggerAttack(): void {
     if (this.isCinematicLocked()) return;
-    if (!this.wGrounded && this.heldDown && !this.wDiveSlamming) {
+    if (this.wGrabPose?.active && this.wGrabPose.bound) {
+      this.registerBindEscapeStruggle();
+      return;
+    }
+    if (!this.wGrounded && this.heldDown && !this.wDiveSlamming && this.wAttackPhase === 'none') {
       this.startDiveSlam();
       return;
     }
-    this.attackBuffer = 0.12;
+    this.attackBuffer = 0.16;
   }
 
   public triggerParry(): void {
     if (this.isCinematicLocked()) return;
-    this.parryBuffer = 0.12;
+    this.parryBuffer = 0.14;
   }
 
   public triggerInteractOrParry(): void {
     if (this.isCinematicLocked()) return;
-    if (this.tryCompleteOverlookShrine()) return;
+    if (this.tryReturnToZone1()) return;
+    if (this.tryCollectRarePickup(40)) return;
     if (this.tryPickupAnyDrop(38)) return;
-    this.parryBuffer = 0.12;
+    this.parryBuffer = 0.14;
   }
 
   public triggerInteract(): void {
     if (this.isCinematicLocked()) return;
-    if (this.tryCompleteOverlookShrine()) return;
+    if (this.tryReturnToZone1()) return;
+    if (this.tryCollectRarePickup(42)) return;
     this.tryPickupAnyDrop(42);
   }
 
-  private isNearOverlookShrine(): boolean {
-    return this.dragonDefeated && this.wX >= 5010 && this.wY <= 255;
+  private registerBindEscapeStruggle(): void {
+    this.wBindEscapeCount += 1;
+    sound.playEnemyGuardClang();
+    this.triggerDirectionalShake(this.wBindEscapeCount % 2 === 0 ? 1 : -1, 0, 2.2, 0.08);
+    this.spawnCrystalBurst(this.wX + 16, this.wY + 12, 6);
+    if (this.wBindEscapeCount >= 3) {
+      this.wBrokeBindFlag = true;
+      this.wBindEscapeCount = 0;
+    }
   }
 
-  private tryCompleteOverlookShrine(): boolean {
-    if (!this.isNearOverlookShrine()) return false;
-    sound.playVictory();
-    this.completeExploration();
+  private isNearReturnToZone1Gate(): boolean {
+    if (!this.dragonDefeated || this.battleEnded) return false;
+    const cx = this.wX + 16;
+    const fy = this.wY + WARRIOR_FEET_OFFSET;
+    return (
+      Math.abs(cx - ZONE2_RETURN_GATE.x) <= 44 &&
+      Math.abs(fy - ZONE2_RETURN_GATE.y) <= 48
+    );
+  }
+
+  private tryReturnToZone1(): boolean {
+    if (!this.isNearReturnToZone1Gate()) return false;
+    this.returnToZone1RefightDragon();
     return true;
+  }
+
+  private tryCollectRarePickup(radius: number): boolean {
+    if (!this.dragonDefeated || this.battleEnded || this.wHp <= 0) return false;
+    const cx = this.wX + 16;
+    const fy = this.wY + WARRIOR_FEET_OFFSET;
+    for (const p of this.rarePickups) {
+      if (p.collected) continue;
+      if (Math.abs(cx - p.x) <= radius && Math.abs(fy - p.y) <= radius + 8) {
+        p.collected = true;
+        const prevHp = this.wHp;
+        this.wHp = Math.min(this.wMaxHp, this.wHp + 90);
+        this.wHealCharges = Math.min(BATTLE_CONFIG.maxHealCharges, this.wHealCharges + 1);
+        this.wPoisonTimer = 0;
+        this.wPoisonTickAccum = 0;
+        this.wHealAnimTimer = 0.45;
+        const gained = Math.max(0, this.wHp - prevHp);
+        this.totalHealed += gained;
+        sound.playRarePickupChime();
+        this.spawnHealParticles(p.x, p.y - 14);
+        this.spawnInfernalBurst(p.x, p.y - 12, 12);
+        this.spawnFloatingText(p.x, p.y - 34, 'BLOOD RELIC! +90 HP +1', '#fb7185', 1.8);
+        const found = this.rarePickups.filter((r) => r.collected).length;
+        this.lastEvent = {
+          type: 'rare_pickup',
+          hpGained: gained,
+          found,
+          total: this.rarePickups.length,
+        };
+        this.emitHud();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private isNearOverlookShrine(): boolean {
+    return false;
   }
 
   public triggerHeal(): void {
@@ -1264,11 +1510,17 @@ export class PixelBattleEngine {
 
   public triggerDash(): void {
     if (this.isCinematicLocked()) return;
-    this.rollBuffer = 0.12;
+    if (this.wGrabPose?.active && this.wGrabPose.bound) {
+      this.registerBindEscapeStruggle();
+      return;
+    }
+    this.rollBuffer = 0.14;
   }
 
   private startDiveSlam(): void {
     this.wDiveSlamming = true;
+    this.wAttackPhase = 'none';
+    this.wAttackPhaseTimer = 0;
     this.wAttackTimer = 0;
     this.wRollTimer = 0;
     this.wVy = 470;
@@ -1277,7 +1529,10 @@ export class PixelBattleEngine {
   }
 
   private getMaxAirJumps(): number {
-    return this.dPhase2Triggered ? 2 : 1; // Triple Jump (1 ground + 2 air) in Phase 2!
+    if (this.zone2AwakeningResetDone || (this.dragonDefeated && this.wX >= 1350)) {
+      return 1; // Normal double-jump in Zone 2!
+    }
+    return this.dPhase2Triggered ? 2 : 1; // Triple Jump (1 ground + 2 air) in Dragon Phase 2
   }
 
   public resetBattle(forceReplayIntro = false): void {
@@ -1322,6 +1577,9 @@ export class PixelBattleEngine {
 
     this.wComboStep = 0;
     this.wComboWindow = 0;
+    this.wAttackPhase = 'none';
+    this.wAttackPhaseTimer = 0;
+    this.wPostComboCooldown = 0;
     this.wAttackTimer = 0;
     this.wAttackCooldown = 0;
     this.wAttackHitDone = false;
@@ -1345,6 +1603,21 @@ export class PixelBattleEngine {
     this.wOnElevatorId = null;
     this.wToxicSplashAccum = 0;
     this.dropThroughTimer = 0;
+    this.zone2AwakeningResetDone = false;
+    this.zone2CheckpointX = ZONE2_CHECKPOINT_BRAZIER.x - 16;
+    this.zone2CheckpointY = ZONE2_CHECKPOINT_BRAZIER.y - WARRIOR_FEET_OFFSET;
+    this.zone2CheckpointBannerTimer = 0;
+    this.wGrabPose = null;
+    this.wBindEscapeCount = 0;
+    this.wBrokeBindFlag = false;
+    this.rarePickups = pickRandomRarePickups(4);
+    this.lastSafeX = 480;
+    this.lastSafeY = getBaseFloorYAt(496) - WARRIOR_FEET_OFFSET;
+    this.wPoisonTimer = 0;
+    this.wPoisonTickAccum = 0;
+    this.wHazardCooldown = 0;
+    this.camLookAheadX = 44;
+    this.dungeonEnemies.reset();
     this.initElevators();
     this.initCloak();
 
@@ -1453,11 +1726,14 @@ export class PixelBattleEngine {
   }
 
   private emitHud(): void {
+    const inDungeon = this.dragonDefeated && this.wX >= 1348;
+    const zone2Biome = this.dragonDefeated ? getZone2BiomeAtX(this.wX + 16) : 'arena';
     this.callbacks.onHudUpdate({
       warriorHp: this.wHp,
       warriorMaxHp: this.wMaxHp,
       warriorShield: this.wShield,
       warriorAwakened: this.wAwakened && this.wAwakeningTimer <= 0,
+      warriorPoisoned: this.wPoisonTimer > 0,
       healCharges: this.wHealCharges,
       maxHealCharges: BATTLE_CONFIG.maxHealCharges,
       dragonHp: this.dHp,
@@ -1483,8 +1759,25 @@ export class PixelBattleEngine {
         this.dAiState === 'dragon_react' ||
         this.dAiState === 'last_dance_charge',
       dragonDefeated: this.dragonDefeated,
-      inDungeon: this.dragonDefeated && this.wX >= 1348,
+      inDungeon,
+      zone2Biome,
       nearOverlookShrine: this.isNearOverlookShrine(),
+      nearHealShrine: false,
+      nearReturnToZone1Gate: this.isNearReturnToZone1Gate(),
+      zone2CheckpointLit: this.zone2CheckpointLit,
+      zone2CheckpointBannerActive: this.zone2CheckpointBannerTimer > 0,
+      zone2EnemiesSlain: this.dungeonEnemies.enemiesSlain,
+      zone2EnemiesTotal: this.dungeonEnemies.enemiesTotal,
+      nightborneActive: this.dungeonEnemies.nightborneActive,
+      nightborneHp: this.dungeonEnemies.nightborneHp,
+      nightborneMaxHp: this.dungeonEnemies.nightborneMaxHp,
+      nightbornePhase2: this.dungeonEnemies.nightbornePhase2,
+      nightborneStunned: this.dungeonEnemies.nightborneStunned,
+      nightborneDefeated: this.dungeonEnemies.nightborneDefeated,
+      warriorBound: Boolean(this.wGrabPose?.active && this.wGrabPose.bound),
+      rarePickupsFound: this.rarePickups.filter((r) => r.collected).length,
+      rarePickupsTotal: this.rarePickups.length,
+      nightborneMoveLabel: this.dungeonEnemies.nightborneMoveLabel,
       lastDanceCinematic: this.lastDanceTimer > 0,
       lastDanceBannerActive: this.lastDanceTimer > 0 && this.lastDanceTimer <= 1.85,
       lastDanceMode: this.lastDanceMode,
@@ -1737,6 +2030,10 @@ export class PixelBattleEngine {
       this.emitDefeatedArenaAndDungeonParticles(dt);
     }
     this.updateWarrior(dt);
+    if (this.dragonDefeated) {
+      this.dungeonEnemies.update(dt, this.getDungeonEnemyCallbacks());
+      this.wBrokeBindFlag = false;
+    }
     this.updateWyvern(dt);
     this.updateShards(dt);
     this.updateFlamePatches(dt);
@@ -2421,50 +2718,73 @@ export class PixelBattleEngine {
         this.slashWaves.splice(i, 1);
         continue;
       }
-      if (
-        !sw.hitDone &&
-        this.dAiState !== 'defeated' &&
-        this.dAiState !== 'blink_fade' &&
-        this.dAiState !== 'death_fakeout' &&
-        this.dAiState !== 'transforming'
-      ) {
+      if (!sw.hitDone) {
         const waveBox: Box = { x: sw.x - 5, y: sw.y - 8, w: 10, h: 16 };
-        const contact = this.boxesOverlap(waveBox, coreBox);
-        if (contact) {
-          sw.hitDone = true;
-          this.slashWaves.splice(i, 1);
-          this.applyDamageToDragon(
-            16,
+        if (
+          this.dAiState !== 'defeated' &&
+          this.dAiState !== 'blink_fade' &&
+          this.dAiState !== 'death_fakeout' &&
+          this.dAiState !== 'transforming'
+        ) {
+          const contact = this.boxesOverlap(waveBox, coreBox);
+          if (contact) {
+            sw.hitDone = true;
+            this.slashWaves.splice(i, 1);
+            this.applyDamageToDragon(
+              16,
+              false,
+              sw.vx >= 0 ? 1 : -1,
+              contact.x,
+              contact.y,
+              'slash_wave'
+            );
+            continue;
+          }
+        }
+        if (this.dragonDefeated) {
+          const hits = this.dungeonEnemies.handleWarriorAttackBox(
+            waveBox,
+            24,
             false,
             sw.vx >= 0 ? 1 : -1,
-            contact.x,
-            contact.y,
-            'slash_wave'
+            this.getDungeonEnemyCallbacks(),
+            WEAPON_SPECS[this.wWeapon].weightClass
           );
+          if (hits > 0) {
+            sw.hitDone = true;
+            this.attacksLanded += hits;
+            this.damageDealt += hits * 24;
+            this.slashWaves.splice(i, 1);
+          }
         }
       }
     }
   }
 
   private emitDefeatedArenaAndDungeonParticles(dt: number): void {
-    // Rising embers & smoke from the freshly defeated dragon carcass in the left arena
-    if (this.camX < 1450) {
-      if (Math.random() < Math.min(1, 32 * dt)) {
-        const px = this.dX + 8 + Math.random() * 64;
-        const py = this.dY + 28 + Math.random() * 18;
-        const isSmoke = Math.random() < 0.42;
+    // Rising warm embers & drifting ash from the fallen dragon's rocky ledge fading into the bridge
+    if (this.camX < 1520) {
+      if (Math.random() < Math.min(1, 38 * dt)) {
+        const fromLedge = Math.random() < 0.35;
+        const px = fromLedge
+          ? 1120 + Math.random() * 320
+          : this.dX + 8 + Math.random() * 68;
+        const py = fromLedge
+          ? 274 + Math.random() * 14
+          : this.dY + 28 + Math.random() * 18;
+        const isSmoke = Math.random() < 0.38;
         this.pushParticle({
           x: px,
           y: py,
-          vx: (Math.random() - 0.5) * 14 + 4,
-          vy: isSmoke ? -18 - Math.random() * 16 : -26 - Math.random() * 24,
-          life: isSmoke ? 0.72 : 0.52,
-          maxLife: isSmoke ? 0.72 : 0.52,
+          vx: (Math.random() - 0.5) * 14 + 6,
+          vy: isSmoke ? -16 - Math.random() * 14 : -24 - Math.random() * 24,
+          life: isSmoke ? 0.78 : 0.58,
+          maxLife: isSmoke ? 0.78 : 0.58,
           color: isSmoke
             ? Math.random() < 0.5
-              ? '#334155'
-              : '#475569'
-            : Math.random() < 0.5
+              ? '#2c3748'
+              : '#4a5568'
+            : Math.random() < 0.55
               ? '#f97316'
               : '#fde047',
           size: isSmoke ? 2 : 1,
@@ -2473,20 +2793,37 @@ export class PixelBattleEngine {
       }
     }
 
-    // Drifting bioluminescent spores & green cavern vapors inside the subterranean dungeon
-    if (this.camX > 1220 && Math.random() < Math.min(1, 24 * dt)) {
+    // Biome-aware floating embers, toxic spores & purple sanctum motes inside Zone 2
+    if (this.camX > 1160 && Math.random() < Math.min(1, 32 * dt)) {
       const sx = this.camX + Math.random() * VIEW_WIDTH;
       const sy = this.camY + Math.random() * VIEW_HEIGHT;
+      const biome = getZone2BiomeAtX(sx);
+      const color =
+        biome === 'sanctum'
+          ? Math.random() < 0.6
+            ? '#c084fc'
+            : '#f5d0fe'
+          : biome === 'forge'
+            ? Math.random() < 0.65
+              ? '#fb923c'
+              : '#fde047'
+            : biome === 'catacombs'
+              ? Math.random() < 0.65
+                ? '#9cf73b'
+                : '#5eead4'
+              : Math.random() < 0.6
+                ? '#5eead4'
+                : '#a5f3fc';
       this.pushParticle({
         x: sx,
         y: sy,
-        vx: (Math.random() - 0.5) * 10,
-        vy: -8 - Math.random() * 12,
-        life: 0.9,
-        maxLife: 0.9,
-        color: Math.random() < 0.55 ? '#5eead4' : '#a3f74d',
+        vx: (Math.random() - 0.5) * 14,
+        vy: biome === 'forge' ? -14 - Math.random() * 18 : -6 - Math.random() * 12,
+        life: 1.05,
+        maxLife: 1.05,
+        color,
         size: 1,
-        gravity: -2,
+        gravity: -4,
       });
     }
   }
@@ -2575,11 +2912,9 @@ export class PixelBattleEngine {
     const maxCamX = this.dragonDefeated ? WORLD_WIDTH - VIEW_WIDTH : ARENA_WIDTH - VIEW_WIDTH;
     const localMaxCamY = !this.dragonDefeated
       ? ARENA_HEIGHT - VIEW_HEIGHT
-      : wCenterX < 1340
+      : wCenterX < 1320 && this.wY < 290
         ? ARENA_HEIGHT - VIEW_HEIGHT
-        : wCenterX < 1660
-          ? lerp(ARENA_HEIGHT - VIEW_HEIGHT, 240, (wCenterX - 1340) / 320)
-          : WORLD_HEIGHT - VIEW_HEIGHT;
+        : WORLD_HEIGHT - VIEW_HEIGHT;
 
     if (this.cutscene.isCutsceneLocked()) {
       const phase = this.cutscene.getPhase();
@@ -2617,18 +2952,34 @@ export class PixelBattleEngine {
     this.ldZoom += (1 - this.ldZoom) * Math.min(1, 9 * dt);
     this.ldLetterbox += (0 - this.ldLetterbox) * Math.min(1, 9 * dt);
 
-    let targetX = wCenterX + this.wFacing * (this.dragonDefeated ? 52 : 44) - VIEW_WIDTH / 2;
-    if (!this.dragonDefeated && dist < 280) {
+    const desiredLookAhead = this.wFacing * (this.dragonDefeated ? 74 : 44);
+    this.camLookAheadX += (desiredLookAhead - this.camLookAheadX) * (1 - Math.exp(-5.5 * dt));
+
+    let targetX = wCenterX + this.camLookAheadX - VIEW_WIDTH / 2;
+    if (!this.dragonDefeated && dist < 300) {
       const midX = wCenterX * 0.58 + dCenter.x * 0.42 - VIEW_WIDTH / 2;
       targetX = targetX * 0.4 + midX * 0.6;
     }
-    const targetY = this.wY + 12 - VIEW_HEIGHT * (this.dragonDefeated && wCenterX > 1580 ? 0.54 : 0.62);
 
-    const clampedX = Math.max(0, Math.min(maxCamX, targetX));
+    // Sanctum Boss Camera Framing: keep Sanctum arena cleanly framed during NightBorne fight
+    let minCamX = 0;
+    let clampedMaxCamX = maxCamX;
+    let verticalBias = this.dragonDefeated && (wCenterX > 1340 || this.wY > 280) ? 0.53 : 0.64;
+    if (this.dungeonEnemies.nightborneActive) {
+      minCamX = Math.max(0, SANCTUM_MIN_X - 28);
+      clampedMaxCamX = Math.min(maxCamX, SANCTUM_MAX_X + 24 - VIEW_WIDTH);
+      verticalBias = 0.62;
+    }
+
+    const fallLookAhead = this.dragonDefeated && this.wVy > 150 ? 34 : 0;
+    const targetY = this.wY + 12 + fallLookAhead - VIEW_HEIGHT * verticalBias;
+
+    const clampedX = Math.max(minCamX, Math.min(clampedMaxCamX, targetX));
     const clampedY = Math.max(0, Math.min(localMaxCamY, targetY));
 
-    const smoothX = 1 - Math.exp(-10.5 * dt);
-    const smoothY = 1 - Math.exp(-7.2 * dt);
+    const smoothX = 1 - Math.exp(-9.5 * dt);
+    const yRate = this.dragonDefeated && this.wVy > 140 ? 11.0 : 7.5;
+    const smoothY = 1 - Math.exp(-yRate * dt);
     this.camX += (clampedX - this.camX) * smoothX;
     this.camY += (clampedY - this.camY) * smoothY;
   }
@@ -2673,9 +3024,10 @@ export class PixelBattleEngine {
     if (this.wHurtTimer > 0) this.wHurtTimer = Math.max(0, this.wHurtTimer - dt);
     if (this.wInvulnTimer > 0) this.wInvulnTimer = Math.max(0, this.wInvulnTimer - dt);
     if (this.wAttackCooldown > 0) this.wAttackCooldown = Math.max(0, this.wAttackCooldown - dt);
+    if (this.wPostComboCooldown > 0) this.wPostComboCooldown = Math.max(0, this.wPostComboCooldown - dt);
     if (this.wComboWindow > 0) {
       this.wComboWindow = Math.max(0, this.wComboWindow - dt);
-      if (this.wComboWindow <= 0) this.wComboStep = 0;
+      if (this.wComboWindow <= 0 && this.wAttackPhase === 'none') this.wComboStep = 0;
     }
     if (this.wParryTimer > 0) this.wParryTimer = Math.max(0, this.wParryTimer - dt);
     if (this.wParryCooldown > 0) this.wParryCooldown = Math.max(0, this.wParryCooldown - dt);
@@ -2685,6 +3037,103 @@ export class PixelBattleEngine {
     if (this.dropThroughTimer > 0) this.dropThroughTimer = Math.max(0, this.dropThroughTimer - dt);
     if (this.wClimbCooldown > 0) this.wClimbCooldown = Math.max(0, this.wClimbCooldown - dt);
     if (this.wToxicSplashAccum > 0) this.wToxicSplashAccum = Math.max(0, this.wToxicSplashAccum - dt);
+    if (this.wHazardCooldown > 0) this.wHazardCooldown = Math.max(0, this.wHazardCooldown - dt);
+
+    // Auto-collect Rare One-Time Blood Flask Relics when walking through them
+    if (this.dragonDefeated && this.wHp > 0 && !this.battleEnded) {
+      this.tryCollectRarePickup(26);
+    }
+
+    // Undertaker NightBorne Grab / Hell's Gate Void Bind override
+    if (this.wGrabPose?.active) {
+      this.wAttackPhase = 'none';
+      this.wAttackPhaseTimer = 0;
+      this.wAttackTimer = 0;
+      this.wRollTimer = 0;
+      this.wDiveSlamming = false;
+      this.wClimbing = false;
+      if (!this.wGrabPose.bound) {
+        // Lifted & carried by Chokeslam / Tombstone Piledriver / Last Ride!
+        this.wX = this.wGrabPose.x - 16;
+        this.wY = this.wGrabPose.y - 14;
+        this.wVx = 0;
+        this.wVy = 0;
+        this.wGrounded = false;
+        return;
+      } else {
+        // Bound by Hell's Gate void chains — immobilized in place; mash Roll/Dash to break free!
+        this.wVx = 0;
+        this.wVy = Math.min(395, this.wVy + 700 * dt);
+        if (this.wGrounded) this.wVy = 0;
+        return;
+      }
+    }
+
+    if (this.zone2CheckpointBannerTimer > 0) {
+      this.zone2CheckpointBannerTimer = Math.max(0, this.zone2CheckpointBannerTimer - dt);
+      if (this.zone2CheckpointBannerTimer <= 0) {
+        this.emitHud();
+      }
+    }
+
+    // Reset Awakening back to Normal Warrior & ignite Post-Dragon Zone 2 Entrance Checkpoint!
+    if (this.dragonDefeated && !this.zone2AwakeningResetDone && this.wX >= 1352) {
+      this.zone2AwakeningResetDone = true;
+      this.wAwakened = false;
+      this.wAwakenedRisen = false;
+      this.wAwakeningTimer = 0;
+      this.wShield = 0;
+      this.activeBuff = null;
+      this.activeBuffTimer = 0;
+      this.wMaxHp = BATTLE_CONFIG.warriorBaseHp;
+      this.wHp = BATTLE_CONFIG.warriorBaseHp;
+      this.wHealCharges = BATTLE_CONFIG.maxHealCharges;
+      this.wAirJumpsLeft = 1;
+      this.zone2CheckpointX = ZONE2_CHECKPOINT_BRAZIER.x - 16;
+      this.zone2CheckpointY = ZONE2_CHECKPOINT_BRAZIER.y - WARRIOR_FEET_OFFSET;
+      this.lastSafeX = this.zone2CheckpointX;
+      this.lastSafeY = this.zone2CheckpointY;
+      this.zone2CheckpointLit = true;
+      this.zone2CheckpointBannerTimer = 3.8;
+      this.callbacks.onZone2CheckpointUnlocked?.();
+      this.spawnInfernalBurst(ZONE2_CHECKPOINT_BRAZIER.x, ZONE2_CHECKPOINT_BRAZIER.y - 24, 20);
+      this.spawnCrystalBurst(this.wX + 16, this.wY + 12, 16);
+      this.spawnFloatingText(ZONE2_CHECKPOINT_BRAZIER.x, ZONE2_CHECKPOINT_BRAZIER.y - 44, 'CHECKPOINT SAVED!', '#fde047', 2);
+      sound.playHealChime();
+      this.lastEvent = { type: 'checkpoint_saved' };
+      this.emitHud();
+    }
+
+    // Active Poison DoT ticks (green particles + floating toxic damage)
+    if (this.wPoisonTimer > 0 && !this.battleEnded && this.wHp > 0) {
+      this.wPoisonTimer = Math.max(0, this.wPoisonTimer - dt);
+      this.wPoisonTickAccum += dt;
+      if (Math.random() < Math.min(1, 14 * dt)) {
+        this.pushParticle({
+          x: this.wX + 10 + Math.random() * 12,
+          y: this.wY + 6 + Math.random() * 14,
+          vx: (Math.random() - 0.5) * 14,
+          vy: -18 - Math.random() * 16,
+          life: 0.38,
+          maxLife: 0.38,
+          color: Math.random() < 0.5 ? '#a3f74d' : '#4ade80',
+          size: 2,
+          gravity: -6,
+        });
+      }
+      if (this.wPoisonTickAccum >= 0.9) {
+        this.wPoisonTickAccum = 0;
+        const poisonDmg = 6;
+        this.wHp = Math.max(0, this.wHp - poisonDmg);
+        this.damageTaken += poisonDmg;
+        this.spawnFloatingText(this.wX + 16, this.wY - 6, `-${poisonDmg}`, '#a3f74d', 1.6);
+        this.emitHud();
+        if (this.wHp <= 0) {
+          this.triggerZone2Defeat();
+          return;
+        }
+      }
+    }
 
     if (this.jumpBuffer > 0) this.jumpBuffer = Math.max(0, this.jumpBuffer - dt);
     if (this.rollBuffer > 0) this.rollBuffer = Math.max(0, this.rollBuffer - dt);
@@ -2700,7 +3149,7 @@ export class PixelBattleEngine {
     }
 
     if (this.wGrounded) {
-      this.wCoyoteTimer = 0.1;
+      this.wCoyoteTimer = 0.12;
       this.wAirJumpsLeft = this.getMaxAirJumps();
     } else if (this.wCoyoteTimer > 0) {
       this.wCoyoteTimer = Math.max(0, this.wCoyoteTimer - dt);
@@ -2737,6 +3186,8 @@ export class PixelBattleEngine {
         this.wOnElevatorId = null;
         this.wDiveSlamming = false;
         this.wRollTimer = 0;
+        this.wAttackPhase = 'none';
+        this.wAttackPhaseTimer = 0;
         this.wAttackTimer = 0;
         this.jumpBuffer = 0;
         this.wVx = 0;
@@ -2801,8 +3252,21 @@ export class PixelBattleEngine {
       }
     }
 
-    if (this.rollBuffer > 0 && this.wRollCooldown <= 0 && this.wRollTimer <= 0 && !this.wDiveSlamming) {
+    const activeWeaponSpec = WEAPON_SPECS[this.wWeapon];
+    const lockedInHeavySwing =
+      this.wAttackPhase !== 'none' &&
+      (activeWeaponSpec.weightClass === 'heavy' || this.wAttackPhase === 'windup' || this.wAttackPhase === 'active');
+
+    if (
+      this.rollBuffer > 0 &&
+      this.wRollCooldown <= 0 &&
+      this.wRollTimer <= 0 &&
+      !this.wDiveSlamming &&
+      !lockedInHeavySwing
+    ) {
       this.rollBuffer = 0;
+      this.wAttackPhase = 'none';
+      this.wAttackPhaseTimer = 0;
       this.wAttackTimer = 0;
       this.wParryTimer = 0;
       this.wRollTimer = 0.21;
@@ -2827,7 +3291,12 @@ export class PixelBattleEngine {
       }
     }
 
-    if (this.jumpBuffer > 0 && (this.wCoyoteTimer > 0 || this.wAirJumpsLeft > 0) && !this.wDiveSlamming) {
+    if (
+      this.jumpBuffer > 0 &&
+      (this.wCoyoteTimer > 0 || this.wAirJumpsLeft > 0) &&
+      !this.wDiveSlamming &&
+      !lockedInHeavySwing
+    ) {
       const fromGround = this.wCoyoteTimer > 0;
       this.jumpBuffer = 0;
       this.wCoyoteTimer = 0;
@@ -2838,6 +3307,8 @@ export class PixelBattleEngine {
         jumpIndex = maxAir - this.wAirJumpsLeft + 2;
         this.wAirJumpsLeft -= 1;
       }
+      this.wAttackPhase = 'none';
+      this.wAttackPhaseTimer = 0;
       this.wAttackTimer = 0;
       this.wRollTimer = 0;
       this.wGrounded = false;
@@ -2862,8 +3333,17 @@ export class PixelBattleEngine {
       );
     }
 
-    if (this.parryBuffer > 0 && this.wParryCooldown <= 0 && this.wRollTimer <= 0 && !this.wDiveSlamming) {
+    if (
+      this.parryBuffer > 0 &&
+      this.wParryCooldown <= 0 &&
+      this.wRollTimer <= 0 &&
+      !this.wDiveSlamming &&
+      this.wAttackPhase !== 'active' &&
+      !(this.wAttackPhase !== 'none' && activeWeaponSpec.weightClass === 'heavy')
+    ) {
       this.parryBuffer = 0;
+      this.wAttackPhase = 'none';
+      this.wAttackPhaseTimer = 0;
       this.wAttackTimer = 0;
       this.wParryTimer = 0.28;
       this.wParryCooldown = BATTLE_CONFIG.parryCooldownSec;
@@ -2874,7 +3354,7 @@ export class PixelBattleEngine {
       this.healQueued = false;
       if (this.wHealCharges <= 0 || this.wHp >= this.wMaxHp) {
         sound.playEmptyClick();
-      } else if (this.wHealCooldown <= 0 && this.wRollTimer <= 0) {
+      } else if (this.wHealCooldown <= 0 && this.wRollTimer <= 0 && this.wAttackPhase === 'none') {
         this.wHealCharges -= 1;
         this.wHealCooldown = BATTLE_CONFIG.healCooldownSec;
         this.wHealAnimTimer = 0.42;
@@ -2901,61 +3381,38 @@ export class PixelBattleEngine {
       }
     }
 
-    // Attack cancels roll cleanly for extra fluid combat!
+    // Strict Anti-Spam Dead Cells / Blasphemous Combo Commitment (WINDUP -> ACTIVE -> RECOVERY)
     if (
       this.attackBuffer > 0 &&
+      this.wAttackPhase === 'none' &&
       this.wAttackCooldown <= 0 &&
+      this.wPostComboCooldown <= 0 &&
       this.wParryTimer <= 0 &&
       !this.wDiveSlamming
     ) {
       this.attackBuffer = 0;
       this.wRollTimer = 0;
       this.wComboStep = this.wComboWindow > 0 ? (this.wComboStep % 3) + 1 : 1;
-      this.wComboWindow = 0.54;
+      this.wComboWindow = 0.62;
 
       const spec = WEAPON_SPECS[this.wWeapon];
       const idx = this.wComboStep - 1;
-      const haste = this.activeBuff === 'blade_flurry' ? 0.72 : 1.0;
-      this.wAttackDuration = spec.durations[idx] * haste;
+      const haste = this.activeBuff === 'blade_flurry' ? 0.76 : 1.0;
+      const windupDur = spec.windups[idx] * haste;
+      this.wAttackActiveDur = spec.actives[idx] * haste;
+      this.wAttackRecoveryDur = spec.recoveries[idx] * haste;
+      this.wAttackDuration = windupDur + this.wAttackActiveDur + this.wAttackRecoveryDur;
       this.wAttackTimer = this.wAttackDuration;
-      this.wAttackCooldown = spec.cooldowns[idx] * haste;
+      this.wAttackPhase = 'windup';
+      this.wAttackPhaseTimer = windupDur;
       this.wAttackHitDone = false;
 
       const moveDir = (this.heldRight ? 1 : 0) - (this.heldLeft ? 1 : 0);
       if (moveDir !== 0) this.wFacing = moveDir > 0 ? 1 : -1;
 
-      this.wVx = this.wFacing * (this.wComboStep === 3 ? 82 : 48);
-      const buffElem =
-        this.activeBuff === 'blade_flurry'
-          ? 'blade'
-          : this.activeBuff === 'meteor_slam'
-            ? 'fire'
-            : null;
-      sound.playComboSlash(this.wComboStep, false, this.wWeapon, buffElem);
-
-      if (this.activeBuff === 'meteor_slam' || this.activeBuff === 'blade_flurry') {
-        sound.playSlashWaveLaunch(this.activeBuff === 'blade_flurry' ? 'blade' : 'fire');
-        this.slashWaves.push({
-          x: this.wX + 16 + this.wFacing * 14,
-          y: this.wY + 14,
-          vx: this.wFacing * 255,
-          life: 0.34,
-          hitDone: false,
-        });
-      }
-
-      const slashX = this.wFacing === 1 ? this.wX + 20 : this.wX + 12;
-      this.slashSmear = {
-        active: true,
-        x: slashX,
-        y: this.wY + 14,
-        facing: this.wFacing,
-        comboStep: this.wComboStep,
-        weapon: this.wWeapon,
-        isCrit: false,
-        life: 0.14,
-        maxLife: 0.14,
-      };
+      // Slight brace/pull-back momentum during windup
+      this.wVx = this.wFacing * (spec.weightClass === 'heavy' ? -18 : 12);
+      sound.playWeaponWindup(this.wWeapon);
     }
 
     if (this.wRollTimer > 0) {
@@ -2994,16 +3451,16 @@ export class PixelBattleEngine {
           this.spawnWhiteRollPuff(this.wX + 16 - this.wFacing * 6, this.wY + 21);
         }
       }
-    } else if (!this.wDiveSlamming && this.wAttackTimer <= 0) {
+    } else if (!this.wDiveSlamming && this.wAttackPhase === 'none') {
       const moveDir = (this.heldRight ? 1 : 0) - (this.heldLeft ? 1 : 0);
       const speedBonus = this.activeBuff === 'lightning_dash' ? 32 : 0;
-      const maxSpeed = 148 + speedBonus;
+      const maxSpeed = (148 + speedBonus) * WEAPON_SPECS[this.wWeapon].moveSpeedMult;
       if (moveDir !== 0 && this.wHurtTimer <= 0.1) {
         this.wFacing = moveDir > 0 ? 1 : -1;
         const accel = this.wGrounded ? 2900 : 2100;
         this.wVx += moveDir * accel * dt;
         if (Math.abs(this.wVx) > maxSpeed) this.wVx = moveDir * maxSpeed;
-        if (this.wGrounded) this.wWalkClock += dt * 13.5;
+        if (this.wGrounded) this.wWalkClock += dt * 13.5 * WEAPON_SPECS[this.wWeapon].moveSpeedMult;
       } else {
         const decel = this.wGrounded ? 4200 : 1600;
         if (Math.abs(this.wVx) <= decel * dt) {
@@ -3012,6 +3469,11 @@ export class PixelBattleEngine {
           this.wVx -= Math.sign(this.wVx) * decel * dt;
         }
       }
+    } else if (!this.wDiveSlamming && this.wAttackPhase !== 'none') {
+      // Damp forward slide smoothly during attack commitment
+      const decel = this.wAttackPhase === 'recovery' ? 1400 : 850;
+      if (Math.abs(this.wVx) <= decel * dt) this.wVx = 0;
+      else this.wVx -= Math.sign(this.wVx) * decel * dt;
     }
 
     const prevFeetY = this.wY + WARRIOR_FEET_OFFSET;
@@ -3021,8 +3483,8 @@ export class PixelBattleEngine {
       this.wVy = Math.min(395, this.wVy + grav * dt);
     }
 
-    // Active solid blocks: eastern Arena seal while Dragon is alive, plus full Dungeon solid masonry
-    const checkSolidBlocks = this.wX >= 1310 || !this.dragonDefeated;
+    // Active solid blocks: Arena seal (Zone 1), full Dungeon solid blocks, and Sanctum Boss Gate when sealed
+    const checkSolidBlocks = this.wX >= 1290 || !this.dragonDefeated;
     const activeSolids: SolidBlock[] = [];
     if (!this.dragonDefeated) {
       activeSolids.push(ARENA_SEAL_BLOCK);
@@ -3033,9 +3495,12 @@ export class PixelBattleEngine {
           activeSolids.push(blk);
         }
       }
+      if (this.dungeonEnemies.sanctumSealed) {
+        activeSolids.push(SANCTUM_BOSS_GATE);
+      }
     }
 
-    // Horizontal step + solid wall push / auto-step-up for winding stone stairs
+    // Horizontal step + solid wall push / smooth step-up
     this.wX += this.wVx * dt;
     const activeMaxX = this.dragonDefeated ? WORLD_WIDTH - 48 : ARENA_WIDTH - 48;
     if (this.wX < 20) this.wX = 20;
@@ -3050,7 +3515,6 @@ export class PixelBattleEngine {
         if (hRight > blk.x && hLeft < blk.x + blk.w && hBottom > blk.y && hTop < blk.y + blk.h) {
           const stepUp = hBottom - blk.y;
           if (stepUp > 0 && stepUp <= 18 && this.wVy >= -40) {
-            // Smoothly step up stone stairs & carved ramps
             const candidateTop = blk.y - WARRIOR_FEET_OFFSET + 6;
             const headBlocked = activeSolids.some(
               (other) =>
@@ -3105,6 +3569,7 @@ export class PixelBattleEngine {
     const feetY = this.wY + WARRIOR_FEET_OFFSET;
     let landedY: number | null = null;
     let landedElevatorId: string | null = null;
+    let landedOnSafeGround = false;
 
     if (this.wVy >= 0) {
       for (const plat of PLATFORMS) {
@@ -3112,30 +3577,59 @@ export class PixelBattleEngine {
         const withinX = feetXCenter >= plat.x - 5 && feetXCenter <= plat.x + plat.w + 5;
         const stepAllowance = !plat.oneWay && wasGrounded ? 10 : 4;
         if (withinX && prevFeetY <= plat.y + stepAllowance && feetY >= plat.y) {
-          if (landedY === null || plat.y < landedY) landedY = plat.y;
+          if (landedY === null || plat.y < landedY) {
+            landedY = plat.y;
+            landedOnSafeGround = true;
+          }
         }
       }
 
       if (this.dragonDefeated) {
+        // 1. Continuous Stone Stairs & Diagonal Wood Ramps (100% smooth uphill & downhill!)
+        for (const slope of DUNGEON_SLOPES) {
+          if (slope.oneWay && this.dropThroughTimer > 0 && !this.wDiveSlamming) continue;
+          const minX = Math.min(slope.x1, slope.x2);
+          const maxX = Math.max(slope.x1, slope.x2);
+          if (feetXCenter < minX - 6 || feetXCenter > maxX + 6) continue;
+          const sy = getSlopeYAt(slope, feetXCenter);
+          const upAllow = wasGrounded ? 22 : 10;
+          const downSnap = wasGrounded && !this.wDiveSlamming ? 12 : 0;
+          if (prevFeetY <= sy + upAllow && feetY >= sy - downSnap) {
+            if (landedY === null || sy < landedY) {
+              landedY = sy;
+              landedOnSafeGround = !slope.oneWay;
+            }
+          }
+        }
+
+        // 2. Solid Carved Rock & Stone Blocks
         for (const blk of activeSolids) {
           const withinX = feetXCenter >= blk.x - 5 && feetXCenter <= blk.x + blk.w + 5;
           const stepAllowance = wasGrounded ? 16 : 6;
           if (withinX && prevFeetY <= blk.y + stepAllowance && feetY >= blk.y) {
-            if (landedY === null || blk.y < landedY) landedY = blk.y;
+            if (landedY === null || blk.y < landedY) {
+              landedY = blk.y;
+              landedOnSafeGround = true;
+            }
           }
         }
 
+        // 3. One-Way & Bridge Platforms
         for (const plat of DUNGEON_PLATFORMS) {
           if (plat.oneWay && this.dropThroughTimer > 0 && !this.wDiveSlamming) continue;
           const withinX = feetXCenter >= plat.x - 5 && feetXCenter <= plat.x + plat.w + 5;
           if (!withinX) continue;
           const surfY = plat.y + getBridgeSagAt(plat, feetXCenter);
-          const stepAllowance = wasGrounded ? 10 : 5;
+          const stepAllowance = wasGrounded ? 16 : 6;
           if (prevFeetY <= surfY + stepAllowance && feetY >= surfY) {
-            if (landedY === null || surfY < landedY) landedY = surfY;
+            if (landedY === null || surfY < landedY) {
+              landedY = surfY;
+              landedOnSafeGround = true;
+            }
           }
         }
 
+        // 4. Chain Elevators
         for (const el of this.elevators) {
           const withinX = feetXCenter >= el.x - 4 && feetXCenter <= el.x + el.w + 4;
           const stepAllowance = wasGrounded ? 12 : 6;
@@ -3149,10 +3643,10 @@ export class PixelBattleEngine {
       }
     }
 
-    // Auto-ledge grab/vault on elevated platforms (arena + dungeon)
+    // Auto-ledge grab/vault on elevated platforms
     if (landedY === null && !this.wGrounded && !this.wDiveSlamming && this.wVy > -120) {
       const checkLedge = (px: number, py: number, pw: number): boolean => {
-        const nearY = feetY >= py - 6 && feetY <= py + 10;
+        const nearY = feetY >= py - 6 && feetY <= py + 12;
         const nearLeftLedge =
           this.wFacing === 1 && this.heldRight && feetXCenter >= px - 12 && feetXCenter <= px + 8;
         const nearRightLedge =
@@ -3193,44 +3687,112 @@ export class PixelBattleEngine {
       this.wGrounded = true;
       this.wOnElevatorId = landedElevatorId;
       this.wDiveSlamming = false;
+      if (landedOnSafeGround && this.wX > 1360) {
+        // Save safe recovery spot for Lava bounce/respawn
+        const nearHazard = DUNGEON_HAZARD_POOLS.some(
+          (hp) => feetXCenter >= hp.x - 16 && feetXCenter <= hp.x + hp.w + 16 && Math.abs(landedY! - hp.y) < 36
+        );
+        if (!nearHazard) {
+          this.lastSafeX = this.wX;
+          this.lastSafeY = this.wY;
+        }
+      }
       if (wasDive) this.resolveDiveSlamImpact(landedY);
     } else {
       this.wGrounded = false;
       this.wOnElevatorId = null;
     }
 
-    // Buoyant wading inside bottom Toxic Green & Cyan Pools (atmospheric exploration, no cheap death)
-    if (this.dragonDefeated && feetY > 888) {
-      const inPool = DUNGEON_TOXIC_POOLS.find(
-        (p) => feetXCenter >= p.x && feetXCenter <= p.x + p.w && feetY > p.y + 4
+    // Active Environmental Hazards: Poison Sludge & Molten Lava Pits (zero softlocks!)
+    if (this.dragonDefeated && this.wHp > 0) {
+      const inPool = DUNGEON_HAZARD_POOLS.find(
+        (p) => feetXCenter >= p.x && feetXCenter <= p.x + p.w && feetY >= p.y + 2 && feetY <= p.y + p.h + 24
       );
       if (inPool) {
         this.wAirJumpsLeft = this.getMaxAirJumps();
         this.wCoyoteTimer = 0.14;
         this.wDiveSlamming = false;
-        if (feetY > inPool.y + 18) {
-          this.wVy = Math.min(this.wVy, 35) - 960 * dt;
+
+        if (inPool.kind === 'poison') {
+          // Buoyant wading so player can ALWAYS jump cleanly out of Poison
+          if (feetY > inPool.y + 18) {
+            this.wVy = Math.min(this.wVy, 35) - 960 * dt;
+          } else {
+            this.wVy = Math.min(this.wVy, 26);
+          }
+          if (this.wToxicSplashAccum <= 0) {
+            this.wToxicSplashAccum = 0.12;
+            this.pushParticle({
+              x: feetXCenter + (Math.random() - 0.5) * 12,
+              y: inPool.y,
+              vx: (Math.random() - 0.5) * 32,
+              vy: -28 - Math.random() * 20,
+              life: 0.36,
+              maxLife: 0.36,
+              color: '#a3f74d',
+              size: 2,
+              gravity: 160,
+            });
+          }
+          // Immediate toxic contact damage + refresh Poison DoT
+          if (this.wHazardCooldown <= 0 && this.wInvulnTimer <= 0) {
+            this.wHazardCooldown = 0.85;
+            this.wPoisonTimer = 3.6;
+            this.wPoisonTickAccum = 0;
+            const dmg = 12;
+            this.wHp = Math.max(0, this.wHp - dmg);
+            this.damageTaken += dmg;
+            this.wFlashTimer = 0.1;
+            this.wInvulnTimer = 0.55;
+            sound.playHitImpact(false);
+            this.spawnFloatingText(feetXCenter, this.wY - 6, `POISON -${dmg}`, '#a3f74d', 1.8);
+            this.lastEvent = { type: 'hazard_poison', dmg };
+            this.emitHud();
+            if (this.wHp <= 0) {
+              this.triggerZone2Defeat();
+              return;
+            }
+          }
         } else {
-          this.wVy = Math.min(this.wVy, 24);
-        }
-        if ((Math.abs(this.wVx) > 20 || Math.abs(this.wVy) > 30) && this.wToxicSplashAccum <= 0) {
-          this.wToxicSplashAccum = 0.12;
-          this.pushParticle({
-            x: feetXCenter + (Math.random() - 0.5) * 10,
-            y: inPool.y,
-            vx: (Math.random() - 0.5) * 28,
-            vy: -26 - Math.random() * 18,
-            life: 0.35,
-            maxLife: 0.35,
-            color: inPool.hue === 'green' ? '#a3f74d' : '#5eead4',
-            size: 2,
-            gravity: 160,
-          });
+          // MOLTEN LAVA: Heavy burn damage + safe upward launch / recovery to last safe ledge!
+          if (this.wHazardCooldown <= 0) {
+            this.wHazardCooldown = 0.9;
+            const dmg = 32;
+            this.wHp = Math.max(0, this.wHp - dmg);
+            this.damageTaken += dmg;
+            this.wFlashTimer = 0.14;
+            this.wHurtTimer = 0.22;
+            this.wInvulnTimer = 1.15;
+            sound.playHitImpact(true);
+            this.triggerDirectionalShake(0, -1, 6.2, 0.28);
+            this.spawnInfernalBurst(feetXCenter, inPool.y, 24);
+            this.spawnFloatingText(feetXCenter, this.wY - 8, `LAVA -${dmg}!`, '#fb923c', 2.0);
+            this.lastEvent = { type: 'hazard_lava', dmg };
+            this.emitHud();
+
+            if (this.wHp <= 0) {
+              this.triggerZone2Defeat();
+              return;
+            }
+
+            // Launch safely back to last safe platform so player is NEVER trapped in deep magma pits
+            this.wX = this.lastSafeX;
+            this.wY = this.lastSafeY - 6;
+            this.wVx = 0;
+            this.wVy = -140;
+            this.wGrounded = false;
+            this.spawnInfernalBurst(this.wX + 16, this.wY + 14, 14);
+          } else {
+            this.wVy = -260;
+          }
         }
       }
+
       if (this.wY > WORLD_HEIGHT - WARRIOR_FEET_OFFSET - 8) {
-        this.wY = WORLD_HEIGHT - WARRIOR_FEET_OFFSET - 8;
-        this.wVy = 0;
+        this.wX = this.lastSafeX;
+        this.wY = this.lastSafeY - 8;
+        this.wVy = -80;
+        this.wAirJumpsLeft = this.getMaxAirJumps();
       }
     }
 
@@ -3248,38 +3810,137 @@ export class PixelBattleEngine {
       });
     }
 
-    // STRICT CLOSE-RANGE MELEE HITBOX CHECK
-    if (this.wAttackTimer > 0) {
-      const prevAttackTimer = this.wAttackTimer;
+    // STRICT ANTI-SPAM MELEE FRAME STATE MACHINE (WINDUP -> ACTIVE -> RECOVERY)
+    if (this.wAttackPhase !== 'none') {
+      const spec = WEAPON_SPECS[this.wWeapon];
       this.wAttackTimer = Math.max(0, this.wAttackTimer - dt);
-      const inHitWindow =
-        this.wAttackTimer <= this.wAttackDuration * 0.78 &&
-        this.wAttackTimer >= this.wAttackDuration * 0.28;
+      this.wAttackPhaseTimer -= dt;
 
-      if (
-        !this.wAttackHitDone &&
-        inHitWindow &&
-        this.dAiState !== 'defeated' &&
-        this.dAiState !== 'blink_fade' &&
-        this.dAiState !== 'death_fakeout' &&
-        this.dAiState !== 'transforming' &&
-        this.dAiState !== 'dragon_react'
-      ) {
-        const bladeBox = this.getWeaponBladeHitbox();
-        const coreBox = this.getDragonCoreHurtbox();
-        const contact = this.boxesOverlap(bladeBox, coreBox);
-        if (contact) {
-          this.wAttackHitDone = true;
-          this.resolveWarriorHitDragon(contact.x, contact.y);
+      if (this.wAttackPhase === 'windup' && this.wAttackPhaseTimer <= 0) {
+        // Commit into ACTIVE strike frames!
+        this.wAttackPhase = 'active';
+        this.wAttackPhaseTimer = this.wAttackActiveDur;
+        this.wVx =
+          this.wFacing *
+          (spec.weightClass === 'heavy'
+            ? this.wComboStep === 3
+              ? 88
+              : 62
+            : this.wComboStep === 3
+              ? 82
+              : 48);
+
+        const buffElem =
+          this.activeBuff === 'blade_flurry'
+            ? 'blade'
+            : this.activeBuff === 'meteor_slam'
+              ? 'fire'
+              : null;
+        sound.playComboSlash(this.wComboStep, false, this.wWeapon, buffElem);
+
+        if (this.activeBuff === 'meteor_slam' || this.activeBuff === 'blade_flurry') {
+          sound.playSlashWaveLaunch(this.activeBuff === 'blade_flurry' ? 'blade' : 'fire');
+          this.slashWaves.push({
+            x: this.wX + 16 + this.wFacing * 14,
+            y: this.wY + 14,
+            vx: this.wFacing * 255,
+            life: 0.34,
+            hitDone: false,
+          });
+        }
+
+        const slashX = this.wFacing === 1 ? this.wX + 20 : this.wX + 12;
+        this.slashSmear = {
+          active: true,
+          x: slashX,
+          y: this.wY + 14,
+          facing: this.wFacing,
+          comboStep: this.wComboStep,
+          weapon: this.wWeapon,
+          isCrit: false,
+          life: spec.weightClass === 'heavy' ? 0.18 : 0.14,
+          maxLife: spec.weightClass === 'heavy' ? 0.18 : 0.14,
+        };
+        if (spec.weightClass === 'heavy') {
+          this.triggerDirectionalShake(this.wFacing, 0.25, 2.2, 0.1);
         }
       }
 
-      if (prevAttackTimer > 0 && this.wAttackTimer === 0 && !this.wAttackHitDone) {
-        const dragonCanSpeak =
-          !this.dragonDefeated &&
-          this.dHp > 0 &&
-          this.dAiState !== 'defeated';
-        this.cutscene.notifyCombatEvent('player_miss', dragonCanSpeak);
+      if (this.wAttackPhase === 'active') {
+        if (!this.wAttackHitDone) {
+          const bladeBox = this.getWeaponBladeHitbox();
+
+          if (
+            !this.dragonDefeated &&
+            this.dAiState !== 'defeated' &&
+            this.dAiState !== 'blink_fade' &&
+            this.dAiState !== 'death_fakeout' &&
+            this.dAiState !== 'transforming' &&
+            this.dAiState !== 'dragon_react'
+          ) {
+            const coreBox = this.getDragonCoreHurtbox();
+            const contact = this.boxesOverlap(bladeBox, coreBox);
+            if (contact) {
+              this.wAttackHitDone = true;
+              this.resolveWarriorHitDragon(contact.x, contact.y);
+            }
+          } else if (this.dragonDefeated) {
+            const baseDmg = spec.baseDmg[Math.max(0, this.wComboStep - 1)];
+            const isCrit = !this.wGrounded || this.wComboStep === 3;
+            const dmg = isCrit ? Math.round(baseDmg * spec.critMult) : baseDmg;
+            const z2Blade = {
+              x: bladeBox.x - 4,
+              y: bladeBox.y - 6,
+              w: bladeBox.w + 8,
+              h: bladeBox.h + 12,
+            };
+            const hits = this.dungeonEnemies.handleWarriorAttackBox(
+              z2Blade,
+              dmg,
+              isCrit,
+              this.wFacing,
+              this.getDungeonEnemyCallbacks(),
+              spec.weightClass
+            );
+            if (hits > 0) {
+              this.wAttackHitDone = true;
+              this.attacksLanded += hits;
+              if (isCrit) this.critsLanded += hits;
+              this.damageDealt += hits * dmg;
+              this.slashSmear.isCrit = isCrit;
+              const isHeavy = spec.weightClass === 'heavy';
+              this.hitstopTimer = Math.max(this.hitstopTimer, isCrit ? spec.hitstop * 1.35 : spec.hitstop);
+              this.triggerDirectionalShake(
+                this.wFacing,
+                isHeavy ? 0.35 : 0,
+                isHeavy ? (isCrit ? 5.2 : 3.8) : isCrit ? 3.2 : 1.8,
+                isHeavy ? 0.18 : 0.12
+              );
+            }
+          }
+        }
+
+        if (this.wAttackPhaseTimer <= 0) {
+          if (!this.wAttackHitDone) {
+            const dragonCanSpeak =
+              !this.dragonDefeated &&
+              this.dHp > 0 &&
+              this.dAiState !== 'defeated';
+            this.cutscene.notifyCombatEvent('player_miss', dragonCanSpeak);
+          }
+          this.wAttackPhase = 'recovery';
+          this.wAttackPhaseTimer = this.wAttackRecoveryDur;
+          this.wVx *= 0.32;
+        }
+      } else if (this.wAttackPhase === 'recovery' && this.wAttackPhaseTimer <= 0) {
+        this.wAttackPhase = 'none';
+        this.wAttackTimer = 0;
+        if (this.wComboStep >= 3) {
+          const haste = this.activeBuff === 'blade_flurry' ? 0.78 : 1.0;
+          this.wPostComboCooldown = spec.postComboCooldown * haste;
+          this.wComboStep = 0;
+          this.wComboWindow = 0;
+        }
       }
     }
 
@@ -3306,6 +3967,25 @@ export class PixelBattleEngine {
     else this.spawnDustBurst(this.wX + 16, surfaceY, '#8cf274');
 
     const wCenter = this.wX + 16;
+    if (this.dragonDefeated) {
+      const slamRadius = isMeteor ? 56 : 42;
+      const slamDmg = isMeteor ? 62 : 44;
+      const hits = this.dungeonEnemies.handleWarriorAttackBox(
+        { x: wCenter - slamRadius, y: surfaceY - 48, w: slamRadius * 2, h: 56 },
+        slamDmg,
+        true,
+        this.wFacing,
+        this.getDungeonEnemyCallbacks(),
+        'heavy'
+      );
+      if (hits > 0) {
+        this.attacksLanded += hits;
+        this.critsLanded += hits;
+        this.damageDealt += hits * slamDmg;
+      }
+      return;
+    }
+
     const core = this.getDragonCoreHurtbox();
     const coreCenterX = core.x + core.w / 2;
     const coreBottomY = core.y + core.h;
@@ -3328,6 +4008,193 @@ export class PixelBattleEngine {
         'slam'
       );
     }
+  }
+
+  private getDungeonEnemyCallbacks(): EnemyUpdateCallbacks {
+    const spec = WEAPON_SPECS[this.wWeapon];
+    return {
+      warriorX: this.wX + 6,
+      warriorY: this.wY + 4,
+      warriorW: 20,
+      warriorH: 20,
+      warriorVx: this.wVx,
+      warriorVy: this.wVy,
+      warriorGrounded: this.wGrounded,
+      warriorAlive: !this.battleEnded && this.wHp > 0,
+      warriorParrying: this.wParryTimer > 0,
+      warriorRolling: this.wRollTimer > 0,
+      warriorHealing: this.wHealAnimTimer > 0,
+      warriorAttackPhase: this.wAttackPhase,
+      warriorHeavyRecovery: this.wAttackPhase === 'recovery' && spec.weightClass === 'heavy',
+      warriorBrokeBind: this.wBrokeBindFlag,
+      dragonDefeated: this.dragonDefeated,
+      onDamageWarrior: (amount, knockDir, _tag, opts) => {
+        if (this.battleEnded || this.wHp <= 0) return false;
+        if (opts?.parryable && this.wParryTimer > 0) {
+          this.wParryTimer = 0;
+          this.wParryCooldown = 0.25;
+          this.wAttackCooldown = 0;
+          this.wPostComboCooldown = 0;
+          this.wInvulnTimer = Math.max(this.wInvulnTimer, 0.48);
+          this.parriesLanded += 1;
+          this.lastEvent = { type: 'warrior_parry' };
+          sound.playParryClang();
+          this.hitstopTimer = 0.055;
+          this.triggerDirectionalShake(this.wFacing, 0, 4.2, 0.2);
+          this.shockwaves.push({
+            x: this.wX + 16 + this.wFacing * 10,
+            y: this.wY + 13,
+            radius: 4,
+            maxRadius: 36,
+            life: 0.22,
+            maxLife: 0.22,
+            color: opts.purple ? '#e879f9' : '#75f5ff',
+          });
+          this.emitHud();
+          return true;
+        }
+        if (!opts?.unblockable && (this.wInvulnTimer > 0 || this.wRollTimer > 0)) return false;
+
+        this.wHp = Math.max(0, this.wHp - amount);
+        this.damageTaken += amount;
+        this.wFlashTimer = 0.14;
+        this.wHurtTimer = 0.22;
+        this.wInvulnTimer = opts?.unblockable ? 0.35 : 0.72;
+        this.wAttackPhase = 'none';
+        this.wAttackPhaseTimer = 0;
+        this.wAttackTimer = 0;
+        this.wDiveSlamming = false;
+        this.wVx = knockDir * (opts?.unblockable ? 155 : 124);
+        if (this.wGrounded) {
+          this.wVy = opts?.unblockable ? -138 : -96;
+          this.wGrounded = false;
+        }
+        if (opts?.poison) {
+          this.wPoisonTimer = Math.max(this.wPoisonTimer, 3.2);
+        }
+        if (opts?.unblockable) {
+          sound.playHeavySlam();
+          this.hitstopTimer = 0.085;
+          this.triggerDirectionalShake(0, 1, 7.2, 0.32);
+        } else {
+          sound.playHitImpact(Boolean(opts?.purple));
+          this.hitstopTimer = 0.04;
+          this.triggerDirectionalShake(knockDir, 0.3, 3.6, 0.2);
+        }
+        this.spawnFloatingText(
+          this.wX + 16,
+          this.wY - 4,
+          `-${amount}`,
+          opts?.purple ? '#e879f9' : opts?.poison ? '#a3f74d' : '#ff5c5c',
+          opts?.unblockable ? 2.6 : 2
+        );
+        this.lastEvent = { type: 'dragon_attack', hp: this.wHp, dmg: amount };
+        this.emitHud();
+        if (this.wHp <= 0) {
+          this.wGrabPose = null;
+          this.triggerZone2Defeat();
+        }
+        return false;
+      },
+      onSetWarriorGrab: (pose) => {
+        if (!pose) {
+          this.wGrabPose = null;
+          this.wBindEscapeCount = 0;
+        } else {
+          if (!this.wGrabPose?.bound && pose.bound) {
+            this.wBindEscapeCount = 0;
+          }
+          this.wGrabPose = pose;
+        }
+      },
+      onLaunchWarrior: (vx, vy) => {
+        this.wVx = vx;
+        this.wVy = vy;
+        this.wGrounded = false;
+      },
+      onFloatingText: (x, y, text, color, scale = 1.5) => {
+        this.spawnFloatingText(x, y, text, color, scale);
+      },
+      onBurst: (x, y, color, count, speed = 110) => {
+        for (let i = 0; i < count; i++) {
+          const ang = Math.random() * Math.PI * 2;
+          const spd = speed * (0.35 + Math.random() * 0.75);
+          this.pushParticle({
+            x,
+            y,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 20,
+            life: 0.28 + Math.random() * 0.24,
+            maxLife: 0.52,
+            color,
+            size: Math.random() < 0.45 ? 2 : 1,
+            gravity: 120,
+          });
+        }
+      },
+      onShake: (mag, dur) => {
+        this.triggerDirectionalShake(0, 1, mag, dur);
+      },
+      onHitStop: (dur) => {
+        this.hitstopTimer = Math.max(this.hitstopTimer, dur);
+      },
+      onSound: (kind) => {
+        if (kind === 'hit') sound.playWeaponHit(this.wWeapon, false);
+        else if (kind === 'telegraph') sound.playWyvernTelegraph('tail');
+        else if (kind === 'arrow') sound.playComboSlash(1, false, 'daggers');
+        else if (kind === 'cast') sound.playWyvernTelegraph('crystal');
+        else if (kind === 'parry') sound.playParryClang();
+        else if (kind === 'guard_clang') sound.playEnemyGuardClang();
+        else if (kind === 'poise_break') sound.playPoiseBreak();
+        else if (kind === 'gong') {
+          sound.playUndertakerGong();
+          bossMusic.triggerFuneralGong(0.8);
+        } else if (kind === 'heavy_slam') sound.playHeavySlam();
+        else if (kind === 'chain_bind') sound.playChainBind();
+        else if (kind === 'situp') sound.playSitUpResurrect();
+        else if (kind === 'boss_roar') sound.playPhaseTwoRoar();
+        else if (kind === 'boss_slash') sound.playComboSlash(3, true, 'katana');
+        else if (kind === 'boss_death') sound.playPhaseTwoRoar();
+        else if (kind === 'enemy_die') sound.playHitImpact(false);
+      },
+      onCombatEvent: (kind, _value, label) => {
+        if (kind === 'enemy_slain') {
+          this.lastEvent = { type: 'enemy_slain', enemyName: label || 'Enemy' };
+        } else if (kind === 'enemy_guard') {
+          this.lastEvent = { type: 'enemy_guard', enemyName: label || 'Enemy' };
+        } else if (kind === 'nightborne_start') {
+          this.lastEvent = { type: 'nightborne_start' };
+        } else if (kind === 'nightborne_phase2') {
+          this.lastEvent = { type: 'nightborne_phase2' };
+        } else if (kind === 'nightborne_gong') {
+          this.lastEvent = { type: 'nightborne_gong' };
+        } else if (kind === 'nightborne_situp') {
+          this.lastEvent = { type: 'nightborne_situp' };
+        } else if (kind === 'nightborne_defeated') {
+          this.lastEvent = { type: 'nightborne_defeated' };
+          this.wGrabPose = null;
+          this.battleEnded = true;
+          this.pendingWinner = 'nightborne_victory';
+          this.endDelayTimer = 0.85;
+          sound.playVictory();
+        }
+        this.emitHud();
+      },
+    };
+  }
+
+  private triggerZone2Defeat(): void {
+    if (this.battleEnded) return;
+    this.wHp = 0;
+    this.wPoisonTimer = 0;
+    this.wDeathTimer = 0;
+    this.clearHeldInputs();
+    this.battleEnded = true;
+    this.pendingWinner = 'zone2_defeat';
+    this.endDelayTimer = 1.05;
+    this.spawnDustBurst(this.wX + 16, this.wY + WARRIOR_FEET_OFFSET, '#68e3ff');
+    sound.playDefeat();
+    this.emitHud();
   }
 
   private resolveWarriorHitDragon(contactX: number, contactY: number): void {
@@ -3451,6 +4318,8 @@ export class PixelBattleEngine {
       this.dAiState = 'defeated';
       this.dVx = 0;
       this.dVy = 0;
+      this.wAttackPhase = 'none';
+      this.wAttackPhaseTimer = 0;
       this.wAttackTimer = 0;
       this.wDiveSlamming = false;
       this.shards = [];
@@ -3561,6 +4430,8 @@ export class PixelBattleEngine {
     this.wFlashTimer = 0.12;
     this.wHurtTimer = 0.2;
     this.wInvulnTimer = invulnOverride;
+    this.wAttackPhase = 'none';
+    this.wAttackPhaseTimer = 0;
     this.wAttackTimer = 0;
     this.wDiveSlamming = false;
     this.wVx = knockDir * (invulnOverride < 0.5 ? 78 : 132);
@@ -3596,6 +4467,8 @@ export class PixelBattleEngine {
         this.wAwakenedRisen = false;
         this.wAwakeningTimer = 2.0;
         this.wInvulnTimer = 2.6;
+        this.wAttackPhase = 'none';
+        this.wAttackPhaseTimer = 0;
         this.wAttackTimer = 0;
         this.wRollTimer = 0;
         this.wParryTimer = 0;
@@ -6004,7 +6877,13 @@ export class PixelBattleEngine {
 
   private render(): void {
     const ctx = this.ctx;
+    // Reset full canvas compositing state every frame to prevent any Stage 1 jump visual leaks
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.shadowBlur = 0;
+    ctx.filter = 'none';
     ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, VIEW_WIDTH, VIEW_HEIGHT);
 
     let shakeX = 0;
     let shakeY = 0;
@@ -6018,7 +6897,7 @@ export class PixelBattleEngine {
     const cx = Math.round(this.camX) - shakeX;
     const cy = Math.round(this.camY) - shakeY;
 
-    // 1. Crisp 1:1 480x270 nearest-neighbor world & character pass (zero mixels!)
+    // 1. Crisp 1:1 576x324 nearest-neighbor world & character pass (zero mixels!)
     this.drawMistyForestBackdrop(ctx, cx, cy);
 
     ctx.save();
@@ -6029,19 +6908,53 @@ export class PixelBattleEngine {
     this.drawSkillDrop(ctx);
     this.drawGhostTrail(ctx);
     this.drawWyvernTrails(ctx);
+    if (this.dragonDefeated && cx + VIEW_WIDTH >= 1340) {
+      this.dungeonEnemies.render(ctx, cx, cy, VIEW_WIDTH, VIEW_HEIGHT, this.elapsed);
+    }
     this.drawCloak(ctx);
     this.drawCharacters(ctx);
     this.drawVfxAndLighting(ctx);
 
     ctx.restore();
 
-    // 2. Restrained Emissive-Only Optical Bloom Pass
+    // 2. Restrained Emissive-Only Optical Bloom Pass (exact 576x324 -> 72x41 -> 144x81 -> 576x324 alignment)
     this.renderEmissiveBloom(ctx, cx, cy);
 
     // 3. Lightweight 17x17x17 3D Color Grading LUT Pass (cool shadows, warm highlights)
     const activeLut =
       this.dPhase2Triggered && !this.dragonDefeated ? this.lutInfernal : this.lutNormal;
     this.applyColorGradingLut(ctx, activeLut);
+
+    // 3b. Undertaker NightBorne Gong Blackout (pitch darkness with ONLY his blazing purple eyes visible!)
+    if (this.dragonDefeated) {
+      const blackout = this.dungeonEnemies.nightborneBlackoutAlpha;
+      if (blackout > 0.01) {
+        ctx.save();
+        ctx.fillStyle = `rgba(3, 1, 8, ${Math.min(0.97, blackout)})`;
+        ctx.fillRect(0, 0, VIEW_WIDTH, VIEW_HEIGHT);
+        const eyePos = this.dungeonEnemies.nightborneEyePos;
+        if (eyePos) {
+          const ex = Math.round(eyePos.x - cx);
+          const ey = Math.round(eyePos.y - cy);
+          ctx.fillStyle = 'rgba(168, 85, 247, 0.55)';
+          ctx.fillRect(ex - 7, ey - 3, 14, 6);
+          ctx.fillStyle = '#e879f9';
+          ctx.fillRect(ex - 4, ey - 1, 3, 2);
+          ctx.fillRect(ex + 1, ey - 1, 3, 2);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(ex - 3, ey - 1, 1, 1);
+          ctx.fillRect(ex + 2, ey - 1, 1, 1);
+        }
+        ctx.restore();
+      }
+      const flash = this.dungeonEnemies.nightborneLightningAlpha;
+      if (flash > 0.01) {
+        ctx.save();
+        ctx.fillStyle = `rgba(232, 121, 249, ${Math.min(0.45, flash * 0.45)})`;
+        ctx.fillRect(0, 0, VIEW_WIDTH, VIEW_HEIGHT);
+        ctx.restore();
+      }
+    }
 
     // 4. Crisp Letterbox Framing & Edge Pick-Up Indicators
     if (this.ldLetterbox > 0.01) {
@@ -6180,7 +7093,7 @@ export class PixelBattleEngine {
       eCtx.fillRect(Math.round(this.slashSmear.x) - 5, Math.round(this.slashSmear.y) - 5, 10, 10);
     }
 
-    // Emissive Dungeon Torches, Hanging Cyan/Green Lanterns, Spores, Braziers & Toxic Pools
+    // Emissive Dungeon Torches, Lanterns, Rare Pickups, Poison/Lava Pools, Boss Gate & NightBorne
     if (cx + VIEW_WIDTH > 1280) {
       renderDungeonEmissives(
         eCtx,
@@ -6191,25 +7104,37 @@ export class PixelBattleEngine {
         this.elapsed,
         this.dragonDefeated,
         this.dX,
-        this.dY
+        this.dY,
+        this.dungeonEnemies.sanctumSealed,
+        this.zone2CheckpointLit,
+        this.rarePickups
       );
+      if (this.dragonDefeated) {
+        this.dungeonEnemies.renderEmissives(eCtx, cx, cy, VIEW_WIDTH, VIEW_HEIGHT, this.elapsed);
+      }
     }
 
     eCtx.restore();
 
-    // Soft 2-step optical downsample (480x270 -> 60x34 -> 120x68) & restrained additive composite
-    this.bloomMidCtx.clearRect(0, 0, 60, 34);
-    this.bloomMidCtx.drawImage(this.emissiveCanvas, 0, 0, 60, 34);
-    this.bloomCtx.clearRect(0, 0, 120, 68);
-    this.bloomCtx.drawImage(this.bloomMidCanvas, 0, 0, 120, 68);
+    // Soft 2-step optical downsample using EXACT offscreen buffer dimensions (fixes Stage 1 jump yellow/blue reflection shift!)
+    const midW = this.bloomMidCanvas.width;
+    const midH = this.bloomMidCanvas.height;
+    const bW = this.bloomCanvas.width;
+    const bH = this.bloomCanvas.height;
+    this.bloomMidCtx.clearRect(0, 0, midW, midH);
+    this.bloomMidCtx.drawImage(this.emissiveCanvas, 0, 0, VIEW_WIDTH, VIEW_HEIGHT, 0, 0, midW, midH);
+    this.bloomCtx.clearRect(0, 0, bW, bH);
+    this.bloomCtx.drawImage(this.bloomMidCanvas, 0, 0, midW, midH, 0, 0, bW, bH);
 
     ctx.save();
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'low';
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = this.lastDanceMode ? 0.28 : this.dPhase2Triggered && !this.dragonDefeated ? 0.24 : 0.21;
-    ctx.drawImage(this.bloomCanvas, 0, 0, VIEW_WIDTH, VIEW_HEIGHT);
+    ctx.globalAlpha = this.lastDanceMode ? 0.26 : this.dPhase2Triggered && !this.dragonDefeated ? 0.22 : 0.19;
+    ctx.drawImage(this.bloomCanvas, 0, 0, bW, bH, 0, 0, VIEW_WIDTH, VIEW_HEIGHT);
     ctx.restore();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
     ctx.imageSmoothingEnabled = false;
   }
 
@@ -6244,7 +7169,7 @@ export class PixelBattleEngine {
             { y: 88, h: 46, c: '#543844' },
             { y: 134, h: 46, c: '#6e4b4d' },
             { y: 180, h: 46, c: '#8c655c' },
-            { y: 226, h: 44, c: '#ad8674' },
+            { y: 226, h: VIEW_HEIGHT - 226, c: '#ad8674' },
           ]
         : [
             { y: 0, h: 42, c: '#233447' },
@@ -6252,7 +7177,7 @@ export class PixelBattleEngine {
             { y: 88, h: 46, c: '#426070' },
             { y: 134, h: 46, c: '#5b818c' },
             { y: 180, h: 46, c: '#79a4ab' },
-            { y: 226, h: 44, c: '#9bc4cb' },
+            { y: 226, h: VIEW_HEIGHT - 226, c: '#9bc4cb' },
           ];
       for (const b of bands) {
         ctx.fillStyle = b.c;
@@ -6413,7 +7338,7 @@ export class PixelBattleEngine {
       }
     }
 
-    // Seamless Transition Bridge, Rocky Tunnel, Winding Steps & Colossal Subterranean Dungeon (x >= 1340)
+    // Seamless Transition Bridge, Ramparts, Toxic Catacombs, Magma Forge & NightBorne Sanctum
     if (cx + VIEW_WIDTH >= 1320) {
       drawDungeonWorld(
         ctx,
@@ -6423,7 +7348,13 @@ export class PixelBattleEngine {
         VIEW_HEIGHT,
         this.elapsed,
         this.dragonDefeated,
-        this.elevators
+        this.elevators,
+        this.dungeonEnemies.sanctumSealed,
+        null,
+        null,
+        this.zone2CheckpointLit,
+        this.isNearReturnToZone1Gate(),
+        this.rarePickups
       );
     }
 
@@ -6434,7 +7365,7 @@ export class PixelBattleEngine {
   }
 
   private drawStoneTerrace(ctx: CanvasRenderingContext2D, x: number, y: number, w: number): void {
-    const h = Math.max(ARENA_HEIGHT - y, 240);
+    const h = Math.max((this.dragonDefeated ? WORLD_HEIGHT : ARENA_HEIGHT) - y, 240);
     ctx.fillStyle = '#221c33';
     ctx.fillRect(x, y, w, h);
 
@@ -6648,6 +7579,14 @@ export class PixelBattleEngine {
           if (sy >= feetY - 2 && sy < bestY) bestY = sy;
         }
       }
+      for (const slope of DUNGEON_SLOPES) {
+        const minX = Math.min(slope.x1, slope.x2);
+        const maxX = Math.max(slope.x1, slope.x2);
+        if (feetX >= minX && feetX <= maxX) {
+          const sy = getSlopeYAt(slope, feetX);
+          if (sy >= feetY - 6 && sy < bestY) bestY = sy;
+        }
+      }
       for (const el of this.elevators) {
         if (feetX >= el.x && feetX <= el.x + el.w && el.y >= feetY - 2) {
           if (el.y < bestY) bestY = el.y;
@@ -6801,6 +7740,10 @@ export class PixelBattleEngine {
         const auraPulse = Math.floor(this.elapsed * 18) % 2 === 0;
         ctx.fillStyle = auraPulse ? 'rgba(255, 210, 89, 0.22)' : 'rgba(240, 62, 82, 0.24)';
         ctx.fillRect(Math.round(this.wX + 4), Math.round(this.wY - 2), 24, 28);
+      } else if (this.wPoisonTimer > 0) {
+        const pPulse = Math.floor(this.elapsed * 12) % 2 === 0;
+        ctx.fillStyle = pPulse ? 'rgba(163, 247, 77, 0.24)' : 'rgba(74, 222, 128, 0.16)';
+        ctx.fillRect(Math.round(this.wX + 5), Math.round(this.wY), 22, 24);
       }
 
       const hideBlink =
@@ -6812,9 +7755,9 @@ export class PixelBattleEngine {
 
       if (!hideBlink) {
         let wSheet = idleFrame === 0 ? this.sprites.warrior.idle0 : this.sprites.warrior.idle1;
-        let rollFlipY = false;
+        let rollFlipY = Boolean(this.wGrabPose?.active && this.wGrabPose.inverted);
 
-        if (this.wAwakeningTimer > 1.15 || isRecoverSit) {
+        if (this.wAwakeningTimer > 1.15 || isRecoverSit || (this.wGrabPose?.active && !this.wGrabPose.bound)) {
           wSheet = this.sprites.warrior.hurt;
         } else if (this.wRollTimer > 0) {
           const spinIdx = Math.floor(this.elapsed * 24) % 4;
@@ -6822,7 +7765,11 @@ export class PixelBattleEngine {
           rollFlipY = spinIdx >= 2;
         } else if (this.wHurtTimer > 0) {
           wSheet = this.sprites.warrior.hurt;
-        } else if (this.wAttackTimer > 0 || this.wDiveSlamming) {
+        } else if (this.wParryTimer > 0) {
+          wSheet = this.sprites.warrior.parry;
+        } else if (this.wAttackPhase === 'windup') {
+          wSheet = this.sprites.warrior.windup;
+        } else if (this.wAttackPhase === 'active' || this.wAttackPhase === 'recovery' || this.wAttackTimer > 0 || this.wDiveSlamming) {
           wSheet = this.sprites.warrior.attack;
         } else if (!this.wGrounded) {
           wSheet = this.sprites.warrior.jump;
@@ -6839,6 +7786,12 @@ export class PixelBattleEngine {
         const wSource = this.wFlashTimer > 0 ? wSheet.flashCanvas : wSheet.canvas;
         const drawX = Math.round(this.wX);
         const drawY = Math.round(this.wY + (isRecoverSit ? 5 : isIntroWalk ? 2 : 0));
+        const runBobY =
+          this.wGrounded && Math.abs(this.wVx) > 14 && this.wAttackPhase === 'none'
+            ? Math.floor(this.wWalkClock) % 2 === 0
+              ? -1
+              : 1
+            : 0;
 
         ctx.save();
         ctx.translate(drawX + (this.wFacing === -1 ? 32 : 0), drawY + (rollFlipY ? 32 : 0));
@@ -6846,38 +7799,66 @@ export class PixelBattleEngine {
         ctx.drawImage(wSource, 0, 0);
 
         if (isIntroWalk) {
-          // Bleeding chest/shoulder smudges & sword braced downward as a crutch
           ctx.fillStyle = '#dc2626';
           ctx.fillRect(13, 12, 3, 2);
           ctx.fillRect(15, 15, 2, 4);
           ctx.fillRect(11, 18, 2, 2);
         }
 
-        if (this.wRollTimer <= 0 && this.wAwakeningTimer <= 1.15) {
+        // Tangible Visible Equipped Weapon across ALL combat & movement states!
+        if (this.wRollTimer <= 0 && this.wAwakeningTimer <= 1.15 && !this.wGrabPose?.active) {
           const weaponSet = this.getWeaponSprite(this.wWeapon);
+          const spec = WEAPON_SPECS[this.wWeapon];
           if (isIntroWalk) {
-            // Sword tip pressed toward ground for exhausted support
             ctx.drawImage(weaponSet.swingDown.canvas, 10, 8);
           } else if (this.wParryTimer > 0) {
-            ctx.drawImage(this.sprites.weapons.shield.canvas, 20, 10);
-          } else if (this.wAttackTimer > 0) {
-            // Crisp pre-baked nearest-neighbor weapon poses (zero ctx.rotate mixels!)
-            const atkSheet = WEAPON_SPECS[this.wWeapon].isThrust
+            ctx.drawImage(weaponSet.idle.canvas, 9, 6);
+            ctx.drawImage(this.sprites.weapons.shield.canvas, 20, 9);
+          } else if (this.wAttackPhase === 'windup') {
+            // Distinct back-swing pull-back pose so heavy windups read crisply!
+            ctx.drawImage(weaponSet.windup.canvas, spec.weightClass === 'heavy' ? 1 : 3, 0);
+            if (spec.weightClass === 'heavy') {
+              // Subtle steel/gold anticipation glint at heavy weapon head
+              ctx.fillStyle = '#fff5d6';
+              ctx.fillRect(5, 4, 2, 2);
+            }
+          } else if (this.wAttackPhase === 'active' || (this.wAttackPhase === 'none' && this.wAttackTimer > 0)) {
+            const atkSheet = spec.isThrust
               ? weaponSet.thrust
               : this.wComboStep === 2
                 ? weaponSet.swingUp
                 : weaponSet.swingDown;
-            const ox = WEAPON_SPECS[this.wWeapon].isThrust ? 12 : 11;
-            const oy = WEAPON_SPECS[this.wWeapon].isThrust ? 2 : 1;
+            const ox = spec.isThrust ? 13 : 11;
+            const oy = spec.isThrust ? 2 : 1;
             ctx.drawImage(atkSheet.canvas, ox, oy);
+          } else if (this.wAttackPhase === 'recovery') {
+            // Visible committed follow-through end-lag!
+            ctx.drawImage(weaponSet.recovery.canvas, spec.isThrust ? 12 : 11, 4);
           } else {
-            ctx.drawImage(weaponSet.idle.canvas, 14, 4);
+            ctx.drawImage(weaponSet.idle.canvas, 14, 4 + runBobY);
             if (!isRecoverSit) {
-              ctx.drawImage(this.sprites.weapons.shield.canvas, 17, 13);
+              ctx.drawImage(this.sprites.weapons.shield.canvas, 17, 13 + (runBobY > 0 ? 1 : 0));
             }
           }
         }
         ctx.restore();
+
+        // Hell's Gate Void Bind glowing violet chains wrapping the Warrior
+        if (this.wGrabPose?.active && this.wGrabPose.bound) {
+          const pulse = Math.floor(this.elapsed * 16) % 2 === 0;
+          ctx.fillStyle = pulse ? '#e879f9' : '#9333ea';
+          ctx.fillRect(drawX + 6, drawY + 9, 20, 2);
+          ctx.fillRect(drawX + 5, drawY + 15, 22, 2);
+          ctx.fillRect(drawX + 7, drawY + 20, 18, 2);
+          ctx.fillStyle = '#f5d0fe';
+          ctx.fillRect(drawX + 10, drawY + 9, 3, 1);
+          ctx.fillRect(drawX + 19, drawY + 15, 3, 1);
+          ctx.fillRect(drawX + 13, drawY + 20, 3, 1);
+        } else if (this.wGrabPose?.active) {
+          // Purple abyssal grip flames during Chokeslam / Tombstone / Last Ride
+          ctx.fillStyle = 'rgba(192, 132, 252, 0.55)';
+          ctx.fillRect(drawX + 7, drawY + 4, 18, 20);
+        }
 
         if (this.wParryTimer > 0) {
           const px = drawX + (this.wFacing === 1 ? 29 : 1);

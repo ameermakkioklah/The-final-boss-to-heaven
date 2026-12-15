@@ -186,14 +186,28 @@ export function TouchControls({
     resetJoystick();
   };
 
-  const hasPickupReady = Boolean(hud.activeDropWeapon || hud.activeSkillDrop);
-  const pickupTimerText = hud.activeBuff
-    ? `${hud.activeBuffTimer.toFixed(0)}s`
-    : hud.activeDropWeapon
-      ? labels.pickup
-      : hud.activeSkillDrop
-        ? labels.pickup
-        : `${Math.min(hud.nextDropIn, hud.nextSkillIn)}s`;
+  const hasPickupReady = Boolean(
+    hud.activeDropWeapon ||
+      hud.activeSkillDrop ||
+      hud.nearReturnToZone1Gate ||
+      hud.nearHealShrine ||
+      hud.nearOverlookShrine,
+  );
+  const pickupTimerText = hud.nearReturnToZone1Gate
+    ? lang === 'ar'
+      ? 'التنين'
+      : 'Zone 1'
+    : hud.nearHealShrine || hud.nearOverlookShrine
+      ? lang === 'ar'
+        ? 'مزار'
+        : 'Rest'
+      : hud.activeBuff
+        ? `${hud.activeBuffTimer.toFixed(0)}s`
+        : hud.activeDropWeapon
+          ? labels.pickup
+          : hud.activeSkillDrop
+            ? labels.pickup
+            : `${Math.min(hud.nextDropIn, hud.nextSkillIn)}s`;
 
   return (
     <div

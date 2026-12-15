@@ -379,6 +379,13 @@ function drawPixelArtWing(
   for (let i = 0; i < 4; i++) {
     drawPixelLine(ctx, wrist.x, wrist.y, tips[i].x, tips[i].y, outlineCol, 2);
     drawPixelLine(ctx, wrist.x, wrist.y, tips[i].x, tips[i].y, i < 2 ? boneHi : boneShadow, 1);
+    if (!isBackWing && !isFlash && i < 3) {
+      // Crisp specular highlight along leading wing phalanges
+      const hx = Math.round(wrist.x + (tips[i].x - wrist.x) * 0.42);
+      const hy = Math.round(wrist.y + (tips[i].y - wrist.y) * 0.42);
+      ctx.fillStyle = palette.W || '#fff7d6';
+      ctx.fillRect(hx, hy - 1, 1, 1);
+    }
   }
 
   // Pass 5: main wing arm bones (shoulder -> elbow -> wrist) + shoulder muscle bulk
@@ -389,9 +396,13 @@ function drawPixelArtWing(
   drawPixelLine(ctx, elbow.x, elbow.y, wrist.x, wrist.y, boneShadow, 2);
   drawPixelLine(ctx, elbow.x, elbow.y - 1, wrist.x, wrist.y - 1, boneHi, 1);
 
-  // Wing-thumb claw spike at wrist apex
+  // Wing-thumb claw spike at wrist apex with crisp metallic tip
   drawPixelLine(ctx, wrist.x, wrist.y, thumbTip.x, thumbTip.y, outlineCol, 2);
   drawPixelLine(ctx, wrist.x, wrist.y, thumbTip.x, thumbTip.y, clawHi, 1);
+  if (!isBackWing && !isFlash) {
+    ctx.fillStyle = palette.W || '#fff7d6';
+    ctx.fillRect(Math.round(thumbTip.x), Math.round(thumbTip.y), 1, 1);
+  }
 }
 
 function pickSheet(sheet: SpriteSheet, isFlash: boolean): HTMLCanvasElement {
@@ -469,6 +480,22 @@ export function drawDragonArticulated(
   // Root space (80x56 box facing LEFT, mirrored cleanly when facing === 1)
   const dDrawX = Math.round(p.x);
   const dDrawY = Math.round(p.y);
+
+  // Grounded dynamic cast shadow on the Stage 1 terrace floor (y ~ 292)
+  const shadowFloorY = 292;
+  const alt = Math.max(0, shadowFloorY - (dDrawY + p.height));
+  if (alt < 220 && dDrawX < 1340) {
+    const shadowScale = clamp(1 - alt / 230, 0.34, 1);
+    const sw = Math.round((isDefeated ? 66 : 58) * shadowScale);
+    const sh = Math.max(3, Math.round(6 * shadowScale));
+    const sx = Math.round(dDrawX + p.width * 0.5 - sw * 0.5);
+    ctx.save();
+    ctx.fillStyle = `rgba(12, 8, 22, ${(0.34 * shadowScale).toFixed(2)})`;
+    ctx.fillRect(sx, shadowFloorY - 2, sw, sh);
+    ctx.fillStyle = `rgba(8, 5, 16, ${(0.22 * shadowScale).toFixed(2)})`;
+    ctx.fillRect(sx + 6, shadowFloorY - 1, Math.max(4, sw - 12), Math.max(2, sh - 2));
+    ctx.restore();
+  }
 
   ctx.save();
   if (p.facing === 1) {
@@ -684,6 +711,22 @@ export function drawDragonArticulated(
     ctx.drawImage(pickSheet(parts.jaw, isFlash), -13, -1);
     ctx.restore();
 
+    // Glowing inner throat / jaw firelight when roaring, beaming, or enraged
+    if (!isFlash && !isDefeated && (jawOpen > 0.14 || p.isMouthEmberActive)) {
+      const throatPulse = 0.55 + 0.45 * Math.sin(t * 18);
+      ctx.fillStyle = palette.c || '#ff7b24';
+      ctx.globalAlpha = 0.65 * throatPulse;
+      ctx.fillRect(-13, 1, 7, 3);
+      ctx.fillStyle = palette.C || '#fff08a';
+      ctx.globalAlpha = 0.85 * throatPulse;
+      ctx.fillRect(-12, 1, 4, 2);
+      // Drifting nostril ember spark
+      const ex = -14 - Math.round((t * 14) % 5);
+      const ey = -1 - Math.round(Math.sin(t * 11) * 2);
+      ctx.fillRect(ex, ey, 1, 1);
+      ctx.globalAlpha = 1;
+    }
+
     // Draw upper skull, horns, brow ridges, and glowing eye
     ctx.drawImage(pickSheet(parts.head, isFlash), -15, -10);
 
@@ -694,10 +737,14 @@ export function drawDragonArticulated(
       ctx.fillRect(-9, -2, 3, 2);
       ctx.fillStyle = palette.K || '#1e1033';
       ctx.fillRect(-9, -1, 3, 1);
-    } else if (!isFlash && !isDefeated && (isAttack || isBeam || p.isMouthEmberActive)) {
-      // Fierce fiery eye glint
-      ctx.fillStyle = palette.W || '#fff7d6';
-      ctx.fillRect(-9, -2, 2, 1);
+    } else if (!isFlash && !isDefeated) {
+      // Fierce glowing crystal/molten eye glint
+      ctx.fillStyle = palette.C || '#75f5ff';
+      ctx.fillRect(-10, -2, 3, 2);
+      if (isAttack || isBeam || p.isMouthEmberActive) {
+        ctx.fillStyle = palette.W || '#fff7d6';
+        ctx.fillRect(-9, -2, 2, 1);
+      }
     }
     ctx.restore();
   }

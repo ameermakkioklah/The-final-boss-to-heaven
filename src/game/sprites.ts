@@ -7,18 +7,25 @@ export interface SpriteSheet {
 
 const WARRIOR_PALETTE: Record<string, string> = {
   '.': '',
-  'K': '#1b102b', // deep indigo-violet outline (never pure black)
+  'K': '#140c24', // crisp deep indigo-violet 1px outline
+  'H': '#fffdf0', // crisp hair/beard top specular glint
   'W': '#fff4d6', // warm cream-white hair & beard highlight
   'w': '#b4bfe0', // cool lavender-periwinkle hair shadow
+  'u': '#7d89b3', // deep cool beard/hair under-shadow
   'P': '#ffd2ab', // warm golden-peach skin highlight
   'p': '#c77f88', // cool plum-rose skin shadow
-  'T': '#4ba39f', // vibrant teal-cyan cloak highlight
+  'a': '#7de0d8', // crisp bright teal cloak rim highlight
+  'T': '#4ba39f', // vibrant teal-cyan cloak midtone
   't': '#295370', // cool deep slate-blue cloak shadow
-  'B': '#a86c43', // warm ochre-leather tunic highlight
+  'q': '#19354d', // deep cloak fold shadow
+  'L': '#cc8b5c', // warm leather pauldrons/chest highlight
+  'B': '#a86c43', // warm ochre-leather tunic midtone
   'b': '#572f3d', // cool plum-brown leather shadow
-  'R': '#8f323d', // warm crimson boot highlight
+  'V': '#ba4551', // bright crimson boot/bracer highlight
+  'R': '#8f323d', // warm crimson boot midtone
   'r': '#451b38', // cool indigo-burgundy boot shadow
-  'G': '#ffd25a', // warm gold belt buckle
+  'G': '#ffd25a', // warm gold belt buckle highlight
+  'g': '#b87f24', // rich antique gold buckle shadow
   'S': '#f5eed6', // warm ivory-silver steel
   's': '#7d8db8', // cool periwinkle steel shadow
   'C': '#6ef2ff', // bright cyan crystal
@@ -27,28 +34,28 @@ const WARRIOR_PALETTE: Record<string, string> = {
 
 const WARRIOR_IDLE_0 = [
   '................................',
-  '................................',
   '.........KKKKKKK................',
-  '........KWWWWWWwKK..............',
-  '.......KWWWWWWWWwK..............',
+  '........KHHHHWWwKK..............',
+  '.......KHHWWWWWWwwK.............',
   '......KWWwKKKKWWWWK.............',
   '.....KWWKKPPPPKWWwK.............',
-  '.....KWKPPPPKPKPPK..............',
-  '......KKPPpPKPKPPK..............',
-  '.......KWWWWWWWWwK..............',
-  '.......KWWWWWWWWK...............',
-  '......KKwWWWWWWwKK..............',
-  '.....KTTKWWWWWWKttK.............',
-  '....KTTTKBBBBBBKttK.............',
-  '...KTTTTKBBBBBBKbbK.............',
-  '...KtttKBBBBGBBBKbK.............',
-  '...KttKBRRBBBBBRRK..............',
-  '....KKKBRRbbbbBRRK..............',
-  '......KBBBBBBBBbbK..............',
+  '.....KWKPPpPKPKPPK..............',
+  '......KKPPpPKPKpPK..............',
+  '.......KHHWWWWWWwwK.............',
+  '.......KWWWWWWWWwuK.............',
+  '......KKwWWWWWWwuKK.............',
+  '.....KaaKWWWWWWKttK.............',
+  '....KaTTKLLBBBBKttK.............',
+  '...KaTTTKLLBBBBKbbK.............',
+  '...KTTttKBBgGBBBKbK.............',
+  '...KttqKLVVBBBBVVRK.............',
+  '....KKqKBVRbbbbVRRK.............',
+  '......KLLBBBBBBbbbK.............',
   '......KbbbbKKbbbbK..............',
-  '......KRRRK..KRRRK..............',
+  '......KVRRK..KVRRK..............',
   '......KrrrK..KrrrK..............',
-  '.....KRRRRK..KRRRRK.............',
+  '.....KVVRRK..KVVRRK.............',
+  '.....KrrrrK..KrrrrK.............',
   '.....KKKKKK..KKKKKK.............',
   '................................',
   '................................',
@@ -63,27 +70,27 @@ const WARRIOR_IDLE_0 = [
 const WARRIOR_IDLE_1 = [
   '................................',
   '................................',
-  '................................',
   '.........KKKKKKK................',
-  '........KWWWWWWwKK..............',
-  '.......KWWWWWWWWwK..............',
+  '........KHHHHWWwKK..............',
+  '.......KHHWWWWWWwwK.............',
   '......KWWwKKKKWWWWK.............',
   '.....KWWKKPPPPKWWwK.............',
-  '.....KWKPPPPKPKPPK..............',
-  '......KKPPpPKPKPPK..............',
-  '.......KWWWWWWWWwK..............',
-  '.......KWWWWWWWWK...............',
-  '......KKwWWWWWWwKK..............',
-  '.....KTTKWWWWWWKttK.............',
-  '....KTTTKBBBBBBKttK.............',
-  '...KTTTTKBBBBBBKbbK.............',
-  '...KtttKBBBBGBBBKbK.............',
-  '...KttKBRRBBBBBRRK..............',
-  '....KKKBRRbbbbBRRK..............',
-  '......KBBBBBBBBbbK..............',
+  '.....KWKPPpPKPKPPK..............',
+  '......KKPPpPKPKpPK..............',
+  '.......KHHWWWWWWwwK.............',
+  '.......KWWWWWWWWwuK.............',
+  '......KKwWWWWWWwuKK.............',
+  '.....KaaKWWWWWWKttK.............',
+  '....KaTTKLLBBBBKttK.............',
+  '...KaTTTKLLBBBBKbbK.............',
+  '...KTTttKBBgGBBBKbK.............',
+  '...KttqKLVVBBBBVVRK.............',
+  '....KKqKBVRbbbbVRRK.............',
+  '......KLLBBBBBBbbbK.............',
   '......KbbbbKKbbbbK..............',
-  '......KRRRK..KRRRK..............',
-  '.....KRRRRK..KRRRRK.............',
+  '......KVRRK..KVRRK..............',
+  '.....KVVRRK..KVVRRK.............',
+  '.....KrrrrK..KrrrrK.............',
   '.....KKKKKK..KKKKKK.............',
   '................................',
   '................................',
@@ -97,26 +104,26 @@ const WARRIOR_IDLE_1 = [
 
 const WARRIOR_RUN_0 = [
   '................................',
-  '................................',
   '..........KKKKKKK...............',
-  '.........KWWWWWWwKK.............',
-  '........KWWWWWWWWwK.............',
+  '.........KHHHHWWwKK.............',
+  '........KHHWWWWWWwwK............',
   '.......KWWwKKKKWWWWK............',
   '......KWWKKPPPPKWWwK............',
-  '......KWKPPPPKPKPPK.............',
-  '.......KKPPpPKPKPPK.............',
-  '........KWWWWWWWWwK.............',
-  '.......KKWWWWWWWWK..............',
-  '....KKTTKwWWWWWWwKK.............',
-  '..KTTTTTKBBBBBBKttK.............',
-  '.KTTTTttKBBBBBBKbbK.............',
-  '..KttttKBBBBGBBBKbK.............',
-  '...KKKKBRRBBBBBRRK..............',
-  '.......KBRRbbbbBRRK.............',
-  '.......KBBBBBBBBbbK.............',
+  '......KWKPPpPKPKPPK.............',
+  '.......KKPPpPKPKpPK.............',
+  '........KHHWWWWWWwwK............',
+  '.......KKWWWWWWWWwuK............',
+  '....KKaaKwWWWWWWwuKK............',
+  '..KaaTTTKLLBBBBKttK.............',
+  '.KaTTTttKLLBBBBKbbK.............',
+  '..KttqqKBBgGBBBKbK..............',
+  '...KKKKLVVBBBBVVRK..............',
+  '.......KBVRbbbbVRRK.............',
+  '.......KLLBBBBBBbbbK............',
   '......KbbbbK..KbbbbK............',
-  '.....KRRRK......KRRRK...........',
-  '....KRRRRK.......KRRRK..........',
+  '.....KVRRK......KVRRK...........',
+  '....KVVRRK.......KVRRK..........',
+  '....KrrrrK.......KrrrK..........',
   '....KKKKKK.......KKKKK..........',
   '................................',
   '................................',
@@ -133,26 +140,26 @@ const WARRIOR_RUN_0 = [
 const WARRIOR_RUN_1 = [
   '................................',
   '................................',
-  '................................',
   '..........KKKKKKK...............',
-  '.........KWWWWWWwKK.............',
-  '........KWWWWWWWWwK.............',
+  '.........KHHHHWWwKK.............',
+  '........KHHWWWWWWwwK............',
   '.......KWWwKKKKWWWWK............',
   '......KWWKKPPPPKWWwK............',
-  '......KWKPPPPKPKPPK.............',
-  '.......KKPPpPKPKPPK.............',
-  '........KWWWWWWWWwK.............',
-  '.......KKWWWWWWWWK..............',
-  '....KKTTKwWWWWWWwKK.............',
-  '..KTTTTTKBBBBBBKttK.............',
-  '.KttttttKBBBBBBKbbK.............',
-  '..KKKKKKBBBBGBBBKbK.............',
-  '.......KRRBBBBBRRK..............',
-  '.......KRRbbbbBRRK..............',
-  '.......KBBBBBBBBbK..............',
+  '......KWKPPpPKPKPPK.............',
+  '.......KKPPpPKPKpPK.............',
+  '........KHHWWWWWWwwK............',
+  '.......KKWWWWWWWWwuK............',
+  '....KKaaKwWWWWWWwuKK............',
+  '..KaaTTTKLLBBBBKttK.............',
+  '.KTTTTqqKLLBBBBKbbK.............',
+  '..KKKKKKBBgGBBBKbK..............',
+  '.......KVVBBBBVVRK..............',
+  '.......KVRbbbbVRRK..............',
+  '.......KLLBBBBBBbK..............',
   '.......KbbbbKKbbbK..............',
-  '.......KRRRK..KRRRK.............',
-  '......KRRRRK..KRRRRK............',
+  '.......KVRRK..KVRRK.............',
+  '......KVVRRK..KVVRRK............',
+  '......KrrrrK..KrrrrK............',
   '......KKKKKK..KKKKKK............',
   '................................',
   '................................',
@@ -167,26 +174,26 @@ const WARRIOR_RUN_1 = [
 
 const WARRIOR_RUN_2 = [
   '................................',
-  '................................',
   '..........KKKKKKK...............',
-  '.........KWWWWWWwKK.............',
-  '........KWWWWWWWWwK.............',
+  '.........KHHHHWWwKK.............',
+  '........KHHWWWWWWwwK............',
   '.......KWWwKKKKWWWWK............',
   '......KWWKKPPPPKWWwK............',
-  '......KWKPPPPKPKPPK.............',
-  '.......KKPPpPKPKPPK.............',
-  '........KWWWWWWWWwK.............',
-  '.......KKWWWWWWWWK..............',
-  '....KKTTKwWWWWWWwKK.............',
-  '..KTTTTTKBBBBBBKttK.............',
-  '.KTTTTttKBBBBBBKbbK.............',
-  '..KttttKBBBBGBBBKbK.............',
-  '...KKKKBRRBBBBBRRK..............',
-  '.......KBRRbbbbBRRK.............',
-  '.......KBBBBBBBBbbK.............',
+  '......KWKPPpPKPKPPK.............',
+  '.......KKPPpPKPKpPK.............',
+  '........KHHWWWWWWwwK............',
+  '.......KKWWWWWWWWwuK............',
+  '....KKaaKwWWWWWWwuKK............',
+  '..KaaTTTKLLBBBBKttK.............',
+  '.KaTTTttKLLBBBBKbbK.............',
+  '..KttqqKBBgGBBBKbK..............',
+  '...KKKKLVVBBBBVVRK..............',
+  '.......KBVRbbbbVRRK.............',
+  '.......KLLBBBBBBbbbK............',
   '.......KbbbbKKbbbbK.............',
-  '........KRRRK.KRRRK.............',
-  '.......KRRRRK..KRRRRK...........',
+  '........KVRRK.KVRRK.............',
+  '.......KVVRRK..KVVRRK...........',
+  '.......KrrrrK..KrrrrK...........',
   '.......KKKKKK..KKKKKK...........',
   '................................',
   '................................',
@@ -210,16 +217,16 @@ const WARRIOR_ROLL_0 = [
   '................................',
   '................................',
   '..........KKKKKKKK..............',
-  '........KKWWWWWWWWKK............',
-  '.......KWWWWWWWWBBBBK...........',
-  '......KWWWWWWBBBBBBBBK..........',
+  '........KKHHWWWWWWKK............',
+  '.......KWWWWWWWWLLBBK...........',
+  '......KWWWWWWLLBBBBBBK..........',
   '.....KWWWWBBBBBBBBbBBBK.........',
-  '.....KWWBBBBBBTBBBBbBBK.........',
-  '.....KWBBBBBBTTTBBBBbBK.........',
-  '.....KBBBBBBTTTTTBBBBbK.........',
+  '.....KWWBBBBBBaBBBBbBBK.........',
+  '.....KWBBBBBBaTTBBBBbBK.........',
+  '.....KBBBBBBaTTTtBBBBbK.........',
   '.....KBBBBbBBBBBBBBBBwK.........',
   '.....KBBbbBBBBBBBBWWWWK.........',
-  '......KbbbBBBBWWWWWWWK..........',
+  '......KbbbBBBBWWWWWWuK..........',
   '.......KBBBBWWWWWWWWK...........',
   '........KKWWWWWWWWKK............',
   '..........KKKKKKKK..............',
@@ -245,13 +252,13 @@ const WARRIOR_ROLL_1 = [
   '................................',
   '................................',
   '..........KKKKKKKK..............',
-  '........KKBBBBBBBBKK............',
-  '.......KBBBBBBBBWWWWK...........',
+  '........KKLLBBBBBBKK............',
+  '.......KBBBBBBBBHHWWK...........',
   '......KBBBBBBWWWWWWWWK..........',
   '.....KBBBBWWWWWWWWWwBBK.........',
-  '.....KBBBWWWWWTWWWWwBBK.........',
-  '.....KBBWWWWWTTTWWWwBBK.........',
-  '.....KBBWWWWTTTTTWWbBBK.........',
+  '.....KBBBWWWWWaWWWWwBBK.........',
+  '.....KBBWWWWWaTTWWWwBBK.........',
+  '.....KBBWWWWaTTTtWWbBBK.........',
   '.....KBBBBWWWWWWWWbbBBK.........',
   '.....KBBBBBBWWWWbbbbBBK.........',
   '......KBBBBBBBBbbbbBBK..........',
@@ -273,26 +280,61 @@ const WARRIOR_ROLL_1 = [
 const WARRIOR_JUMP = [
   '................................',
   '.........KKKKKKK................',
-  '........KWWWWWWwKK..............',
-  '.......KWWWWWWWWwK..............',
+  '........KHHHHWWwKK..............',
+  '.......KHHWWWWWWwwK.............',
   '......KWWwKKKKWWWWK.............',
   '.....KWWKKPPPPKWWwK.............',
-  '.....KWKPPPPKPKPPK..............',
-  '......KKPPpPKPKPPK..............',
-  '.......KWWWWWWWWwK..............',
-  '......KKWWWWWWWWK...............',
-  '....KKTTKwWWWWWWwKK.............',
-  '..KTTTTTKBBBBBBKttK.............',
-  '.KTTTTttKBBBBBBKbbK.............',
-  '..KttttKBBBBGBBBKbK.............',
-  '...KKKKBRRBBBBBRRK..............',
-  '......KBRRbbbbBRRK..............',
-  '......KBBBBBBBBbbK..............',
+  '.....KWKPPpPKPKPPK..............',
+  '......KKPPpPKPKpPK..............',
+  '.......KHHWWWWWWwwK.............',
+  '......KKWWWWWWWWwuK.............',
+  '....KKaaKwWWWWWWwuKK............',
+  '..KaaTTTKLLBBBBKttK.............',
+  '.KaTTTttKLLBBBBKbbK.............',
+  '..KttqqKBBgGBBBKbK..............',
+  '...KKKKLVVBBBBVVRK..............',
+  '......KBVRbbbbVRRK..............',
+  '......KLLBBBBBBbbbK.............',
   '.....KbbbbK..KbbbbK.............',
-  '....KRRRRK....KRRRRK............',
+  '....KVVRRK....KVVRRK............',
+  '....KrrrrK....KrrrrK............',
   '....KKKKKK....KKKKKK............',
   '................................',
   '................................',
+  '................................',
+  '................................',
+  '................................',
+  '................................',
+  '................................',
+  '................................',
+  '................................',
+  '................................',
+  '................................',
+];
+
+const WARRIOR_WINDUP = [
+  '................................',
+  '................................',
+  '........KKKKKKK.................',
+  '.......KHHHHWWwKK...............',
+  '......KHHWWWWWWwwK..............',
+  '.....KWWwKKKKWWWWK..............',
+  '....KWWKKPPPPKWWwK..............',
+  '....KWKPPpPKPKPPK...............',
+  '.....KKPPpPKPKpPK...............',
+  '......KHHWWWWWWwwK..............',
+  '......KWWWWWWWWwuK..............',
+  '....KKwWWWWWWWWwuKK.............',
+  '..KaaTTKLLBBBBBBKttK............',
+  '.KaaTTtKLLBBBBBBKbbK............',
+  '..KttqqKBBgGBBBBBKbK............',
+  '...KKKKLVVBBBBBBVVRK............',
+  '......KBVRbbbbbbVRRK............',
+  '......KLLBBBBBBBbbbK............',
+  '.....KbbbbK...KbbbbK............',
+  '....KVVRRK.....KVVRRK...........',
+  '....KrrrrK.....KrrrrK...........',
+  '....KKKKKK.....KKKKKK...........',
   '................................',
   '................................',
   '................................',
@@ -307,26 +349,61 @@ const WARRIOR_JUMP = [
 
 const WARRIOR_ATTACK = [
   '................................',
-  '................................',
   '..........KKKKKKK...............',
-  '.........KWWWWWWwKK.............',
-  '........KWWWWWWWWwK.............',
+  '.........KHHHHWWwKK.............',
+  '........KHHWWWWWWwwK............',
   '.......KWWwKKKKWWWWK............',
   '......KWWKKPPPPKWWwK............',
-  '......KWKPPPPKPKPPK.............',
-  '.......KKPPpPKPKPPK.............',
-  '........KWWWWWWWWwK.............',
-  '........KWWWWWWWWK..............',
-  '.....KKTTKwWWWWWWwKK............',
-  '...KTTTTTKBBBBBBBBKttK..........',
-  '..KTTTTttKBBBBBBBBKRRK..........',
-  '...KttttKBBBBGBBBBBKK...........',
-  '....KKKKBRRBBBBBBBBK............',
-  '.......KBRRbbbbbbbbK............',
-  '.......KBBBBBBBBbbK.............',
+  '......KWKPPpPKPKPPK.............',
+  '.......KKPPpPKPKpPK.............',
+  '........KHHWWWWWWwwK............',
+  '........KWWWWWWWWwuK............',
+  '.....KKaaKwWWWWWWwuKK...........',
+  '...KaaTTTKLLBBBBBBKttK..........',
+  '..KaTTTttKLLBBBBBBKVVRK.........',
+  '...KttqqKBBgGBBBBBBKK...........',
+  '....KKKKLVVBBBBBBBBK............',
+  '.......KBVRbbbbbbbbK............',
+  '.......KLLBBBBBBbbbK............',
   '......KbbbbK..KbbbbK............',
-  '.....KRRRRK....KRRRRK...........',
+  '.....KVVRRK....KVVRRK...........',
+  '.....KrrrrK....KrrrrK...........',
   '.....KKKKK......KKKKK...........',
+  '................................',
+  '................................',
+  '................................',
+  '................................',
+  '................................',
+  '................................',
+  '................................',
+  '................................',
+  '................................',
+  '................................',
+  '................................',
+];
+
+const WARRIOR_PARRY = [
+  '................................',
+  '.........KKKKKKK................',
+  '........KHHHHWWwKK..............',
+  '.......KHHWWWWWWwwK.............',
+  '......KWWwKKKKWWWWK.............',
+  '.....KWWKKPPPPKWWwK.............',
+  '.....KWKPPpPKPKPPK..............',
+  '......KKPPpPKPKpPK..............',
+  '.......KHHWWWWWWwwK.............',
+  '.......KWWWWWWWWwuK.............',
+  '.....KKaaKWWWWWWwuKK............',
+  '....KaTTTKLLBBBBKttK............',
+  '...KTTTttKLLBBBBKVVKK...........',
+  '...KttqqKBBgGBBBBVVRK...........',
+  '....KKKKLVVBBBBBBbKK............',
+  '......KBVRbbbbbbbbK.............',
+  '......KLLBBBBBBbbbK.............',
+  '.....KbbbbK..KbbbbK.............',
+  '.....KVVRRK..KVVRRK.............',
+  '.....KrrrrK..KrrrrK.............',
+  '.....KKKKKK..KKKKKK.............',
   '................................',
   '................................',
   '................................',
@@ -344,26 +421,26 @@ const WARRIOR_HURT = [
   '................................',
   '................................',
   '.......KKKKKKK..................',
-  '......KWWWWWWwKK................',
-  '.....KWWWWWWWWwK................',
+  '......KHHHHWWwKK................',
+  '.....KHHWWWWWWwwK...............',
   '....KWWwKKKKWWWWK...............',
   '...KWWKKPPPPKWWwK...............',
-  '...KWKPPPPKPKPPK................',
-  '....KKPPpPKPKPPK................',
-  '.....KWWWWWWWWwK................',
-  '.....KWWWWWWWWK.................',
-  '....KKwWWWWWWwKK................',
-  '...KTTKWWWWWWKttK...............',
-  '..KTTTKBBBBBBKttK...............',
-  '..KtttKBBBBBBKbbK...............',
-  '..KKKKBBBBGBBBKbK...............',
-  '.....KBRRBBBBBRRK...............',
-  '.....KBRRbbbbBRRK...............',
-  '.....KBBBBBBBBbbK...............',
+  '...KWKPPpPKPKPPK................',
+  '....KKPPpPKPKpPK................',
+  '.....KHHWWWWWWwwK...............',
+  '.....KWWWWWWWWwuK...............',
+  '....KKwWWWWWWwuKK...............',
+  '...KaaKWWWWWWKttK...............',
+  '..KaTTKLLBBBBKttK...............',
+  '..KtttKLLBBBBKbbK...............',
+  '..KKKKBBgGBBBKbK................',
+  '.....KLVVBBBBVVRK...............',
+  '.....KBVRbbbbVRRK...............',
+  '.....KLLBBBBBBbbbK..............',
   '....KbbbbK..KbbbbK..............',
-  '...KRRRRK....KRRRRK.............',
+  '...KVVRRK....KVVRRK.............',
+  '...KrrrrK....KrrrrK.............',
   '...KKKKK......KKKKK.............',
-  '................................',
   '................................',
   '................................',
   '................................',
@@ -1022,15 +1099,15 @@ const WYVERN_PART_HEAD = [
   '.....................KHH',
   '............KKK.....KHHh',
   '...........KHHhK...KHHh.',
-  '.........KKHHhhK..KHhK..',
+  '.........KKHHhhK..KHHK..',
   '...KKKKKKKHHhhK..KHhK...',
-  '.KKIIIiiiKhhK...KIIK....',
-  'KIIIIIIIIKK....KILiK....',
-  'KIIIPPECIiK...KILiiK....',
-  'KIIIIPWWCIiK.KIILiiK....',
+  '.KKIIIiiiKhhK...KILK....',
+  'KIIIIIIILKK....KILiK....',
+  'KIIIPPECIiK...KIILiK....',
+  'KIIILPWWCIiK.KIILiiK....',
   'KIIIIPECiIiKKILiiiiK....',
   '.KIIiIKKKiiKIIiiiiiK....',
-  '.KIK.I.IKKKKKKKKKKK.....',
+  '.KIK.W.WKKKKKKKKKKK.....',
   '..K.....K...............',
   '........................',
   '........................',
@@ -1039,7 +1116,7 @@ const WYVERN_PART_HEAD = [
 // 16x7 Hinged Lower Jaw with lower fangs (pivot near right back x=13,y=2)
 const WYVERN_PART_JAW = [
   '..K.K...........',
-  '.KIKIK.KKKKKK...',
+  '.KWKWK.KKKKKK...',
   'KIIiiKKIIiiiKK..',
   'KiiiiiiiissiiK..',
   '.KKKKKKsssssK...',
@@ -1052,7 +1129,7 @@ const WYVERN_PART_NECK = [
   '...KKKKK....',
   '..KILiiIK...',
   '.KIIiiiiIK..',
-  'KILiiiiiiK..',
+  'KILiiLLiiK..',
   'KIIiiLLiiK..',
   '.KIIiissK...',
   '..KIIIssK...',
@@ -1068,7 +1145,7 @@ const WYVERN_PART_TORSO = [
   '.....KIIiiiiiiLiiiKK......',
   '....KIisCcCCiiiLLiiiK.....',
   '...KIisCCWCCCiiiLiiiiK....',
-  '..KIIssCcBCcCCiiiiiiisK...',
+  '..KIIssCcWCcCCiiiiiiisK...',
   '..KIissCBcBcCiiLLiiiiisK..',
   '.KIIissCcBBcCiiiLiiiiiisK.',
   '.KIILssKKKiiiiiiiLiiiiisK.',
@@ -1269,17 +1346,21 @@ function rotateRowsNearest(rows: string[], angleRad: number): string[] {
 
 export interface WeaponSpriteSet {
   idle: SpriteSheet;
+  windup: SpriteSheet;
   swingDown: SpriteSheet;
   swingUp: SpriteSheet;
   thrust: SpriteSheet;
+  recovery: SpriteSheet;
 }
 
 function buildWeaponSet(rows: string[]): WeaponSpriteSet {
   return {
     idle: buildSpriteSheet(rows, WEAPON_PALETTE),
-    swingDown: buildSpriteSheet(rotateRowsNearest(rows, 0.78), WEAPON_PALETTE),
-    swingUp: buildSpriteSheet(rotateRowsNearest(rows, -0.45), WEAPON_PALETTE),
+    windup: buildSpriteSheet(rotateRowsNearest(rows, -1.25), WEAPON_PALETTE),
+    swingDown: buildSpriteSheet(rotateRowsNearest(rows, 0.85), WEAPON_PALETTE),
+    swingUp: buildSpriteSheet(rotateRowsNearest(rows, -0.52), WEAPON_PALETTE),
     thrust: buildSpriteSheet(rotateRowsNearest(rows, 1.5708), WEAPON_PALETTE),
+    recovery: buildSpriteSheet(rotateRowsNearest(rows, 1.32), WEAPON_PALETTE),
   };
 }
 
@@ -1315,7 +1396,9 @@ export interface GameSprites {
     roll0: SpriteSheet;
     roll1: SpriteSheet;
     jump: SpriteSheet;
+    windup: SpriteSheet;
     attack: SpriteSheet;
+    parry: SpriteSheet;
     hurt: SpriteSheet;
     crystal0: SpriteSheet;
     crystal1: SpriteSheet;
@@ -1339,7 +1422,7 @@ let cachedSprites: GameSprites | null = null;
 
 const WARRIOR_RIM: RimConfig = {
   color: '#fff9e2',
-  chars: new Set(['W', 'T', 'B']),
+  chars: new Set(['W', 'H', 'a', 'T', 'L', 'B']),
 };
 
 const WYVERN_RIM: RimConfig = {
@@ -1364,7 +1447,9 @@ export function getGameSprites(): GameSprites {
       roll0: buildSpriteSheet(WARRIOR_ROLL_0, WARRIOR_PALETTE, WARRIOR_RIM),
       roll1: buildSpriteSheet(WARRIOR_ROLL_1, WARRIOR_PALETTE, WARRIOR_RIM),
       jump: buildSpriteSheet(WARRIOR_JUMP, WARRIOR_PALETTE, WARRIOR_RIM),
+      windup: buildSpriteSheet(WARRIOR_WINDUP, WARRIOR_PALETTE, WARRIOR_RIM),
       attack: buildSpriteSheet(WARRIOR_ATTACK, WARRIOR_PALETTE, WARRIOR_RIM),
+      parry: buildSpriteSheet(WARRIOR_PARRY, WARRIOR_PALETTE, WARRIOR_RIM),
       hurt: buildSpriteSheet(WARRIOR_HURT, WARRIOR_PALETTE, WARRIOR_RIM),
       crystal0: buildSpriteSheet(WARRIOR_CRYSTAL_0, WARRIOR_PALETTE),
       crystal1: buildSpriteSheet(WARRIOR_CRYSTAL_1, WARRIOR_PALETTE),
@@ -1421,3 +1506,308 @@ export function getGameSprites(): GameSprites {
   };
   return cachedSprites;
 }
+
+// =========================================================================
+// ZONE 2 PIXEL-ART ENEMY & NIGHTBORNE BOSS SPRITE SHEETS (CRISP NEAREST)
+// =========================================================================
+
+export type EnemySpriteId =
+  | 'nightborne'
+  | 'slime'
+  | 'oco_knight'
+  | 'oco_boss_knight'
+  | 'oco_king'
+  | 'oco_archer'
+  | 'oco_necromancer'
+  | 'oco_paladin'
+  | 'mcf_skeleton'
+  | 'mcf_goblin'
+  | 'mcf_mushroom'
+  | 'mcf_flying_eye';
+
+export interface EnemyAnimSpec {
+  row: number;
+  frames: number;
+  fps: number;
+  /** Optional linear start index (for linear-wrapped sheets like slime.png) */
+  linearStart?: number;
+}
+
+export interface EnemySpriteMeta {
+  id: EnemySpriteId;
+  url: string;
+  cellW: number;
+  cellH: number;
+  cols: number;
+  footY: number;
+  defaultFacing: 1 | -1;
+  renderScale: number;
+  linearGrid?: boolean;
+  anims: {
+    idle: EnemyAnimSpec;
+    move: EnemyAnimSpec;
+    attack: EnemyAnimSpec;
+    hurt: EnemyAnimSpec;
+    death: EnemyAnimSpec;
+  };
+}
+
+export const ENEMY_SPRITE_META: Record<EnemySpriteId, EnemySpriteMeta> = {
+  nightborne: {
+    id: 'nightborne',
+    url: '/sprites/enemies/nightborne.png',
+    cellW: 80,
+    cellH: 80,
+    cols: 23,
+    footY: 64,
+    defaultFacing: 1,
+    renderScale: 2.75,
+    anims: {
+      idle: { row: 0, frames: 9, fps: 10 },
+      move: { row: 1, frames: 6, fps: 12 },
+      attack: { row: 2, frames: 12, fps: 16 },
+      hurt: { row: 3, frames: 5, fps: 14 },
+      death: { row: 4, frames: 23, fps: 14 },
+    },
+  },
+  slime: {
+    id: 'slime',
+    url: '/sprites/enemies/slime.png',
+    cellW: 32,
+    cellH: 25,
+    cols: 8,
+    footY: 24,
+    defaultFacing: -1, // Slime faces LEFT in the source sheet
+    renderScale: 1.45,
+    linearGrid: true,
+    anims: {
+      idle: { row: 0, frames: 4, fps: 7, linearStart: 0 },
+      move: { row: 0, frames: 4, fps: 9, linearStart: 4 },
+      attack: { row: 1, frames: 5, fps: 12, linearStart: 8 },
+      hurt: { row: 1, frames: 4, fps: 12, linearStart: 13 },
+      death: { row: 2, frames: 4, fps: 10, linearStart: 17 },
+    },
+  },
+  oco_knight: {
+    id: 'oco_knight',
+    url: '/sprites/enemies/oco_knight.png',
+    cellW: 144,
+    cellH: 64,
+    cols: 16,
+    footY: 44,
+    defaultFacing: 1,
+    renderScale: 1.45,
+    anims: {
+      idle: { row: 0, frames: 15, fps: 10 },
+      move: { row: 1, frames: 8, fps: 11 },
+      attack: { row: 2, frames: 16, fps: 16 },
+      hurt: { row: 0, frames: 4, fps: 12 },
+      death: { row: 3, frames: 15, fps: 13 },
+    },
+  },
+  oco_boss_knight: {
+    id: 'oco_boss_knight',
+    url: '/sprites/enemies/oco_boss_knight.png',
+    cellW: 170,
+    cellH: 96,
+    cols: 16,
+    footY: 76,
+    defaultFacing: 1,
+    renderScale: 1.55,
+    anims: {
+      idle: { row: 0, frames: 16, fps: 9 },
+      move: { row: 1, frames: 8, fps: 10 },
+      attack: { row: 2, frames: 15, fps: 14 },
+      hurt: { row: 0, frames: 4, fps: 12 },
+      death: { row: 3, frames: 16, fps: 12 },
+    },
+  },
+  oco_king: {
+    id: 'oco_king',
+    url: '/sprites/enemies/oco_king.png',
+    cellW: 128,
+    cellH: 128,
+    cols: 16,
+    footY: 76,
+    defaultFacing: 1,
+    renderScale: 1.5,
+    anims: {
+      idle: { row: 0, frames: 12, fps: 9 },
+      move: { row: 1, frames: 8, fps: 10 },
+      attack: { row: 2, frames: 15, fps: 14 },
+      hurt: { row: 0, frames: 4, fps: 12 },
+      death: { row: 3, frames: 16, fps: 12 },
+    },
+  },
+  oco_archer: {
+    id: 'oco_archer',
+    url: '/sprites/enemies/oco_archer.png',
+    cellW: 180,
+    cellH: 128,
+    cols: 14,
+    footY: 76,
+    defaultFacing: 1,
+    renderScale: 1.4,
+    anims: {
+      idle: { row: 0, frames: 8, fps: 8 },
+      move: { row: 1, frames: 8, fps: 11 },
+      attack: { row: 2, frames: 14, fps: 14 },
+      hurt: { row: 0, frames: 3, fps: 12 },
+      death: { row: 3, frames: 14, fps: 13 },
+    },
+  },
+  oco_necromancer: {
+    id: 'oco_necromancer',
+    url: '/sprites/enemies/oco_necromancer.png',
+    cellW: 128,
+    cellH: 128,
+    cols: 16,
+    footY: 96,
+    defaultFacing: 1,
+    renderScale: 1.35,
+    anims: {
+      idle: { row: 0, frames: 8, fps: 8 },
+      move: { row: 1, frames: 8, fps: 10 },
+      attack: { row: 2, frames: 13, fps: 13 },
+      hurt: { row: 3, frames: 5, fps: 13 },
+      death: { row: 4, frames: 9, fps: 11 },
+    },
+  },
+  oco_paladin: {
+    id: 'oco_paladin',
+    url: '/sprites/enemies/oco_paladin.png',
+    cellW: 128,
+    cellH: 128,
+    cols: 16,
+    footY: 64,
+    defaultFacing: 1,
+    renderScale: 1.5,
+    anims: {
+      idle: { row: 0, frames: 16, fps: 10 },
+      move: { row: 1, frames: 8, fps: 10 },
+      attack: { row: 2, frames: 15, fps: 14 },
+      hurt: { row: 3, frames: 4, fps: 12 },
+      death: { row: 4, frames: 16, fps: 12 },
+    },
+  },
+  mcf_skeleton: {
+    id: 'mcf_skeleton',
+    url: '/sprites/enemies/mcf_skeleton.png',
+    cellW: 150,
+    cellH: 150,
+    cols: 8,
+    footY: 101,
+    defaultFacing: 1,
+    renderScale: 1.0,
+    anims: {
+      idle: { row: 0, frames: 4, fps: 7 },
+      move: { row: 1, frames: 4, fps: 9 },
+      attack: { row: 2, frames: 8, fps: 13 },
+      hurt: { row: 3, frames: 4, fps: 12 },
+      death: { row: 4, frames: 4, fps: 10 },
+    },
+  },
+  mcf_goblin: {
+    id: 'mcf_goblin',
+    url: '/sprites/enemies/mcf_goblin.png',
+    cellW: 150,
+    cellH: 150,
+    cols: 8,
+    footY: 101,
+    defaultFacing: 1,
+    renderScale: 1.0,
+    anims: {
+      idle: { row: 0, frames: 4, fps: 8 },
+      move: { row: 1, frames: 8, fps: 12 },
+      attack: { row: 2, frames: 8, fps: 15 },
+      hurt: { row: 3, frames: 4, fps: 12 },
+      death: { row: 4, frames: 4, fps: 10 },
+    },
+  },
+  mcf_mushroom: {
+    id: 'mcf_mushroom',
+    url: '/sprites/enemies/mcf_mushroom.png',
+    cellW: 150,
+    cellH: 150,
+    cols: 8,
+    footY: 101,
+    defaultFacing: 1,
+    renderScale: 1.0,
+    anims: {
+      idle: { row: 0, frames: 4, fps: 7 },
+      move: { row: 1, frames: 8, fps: 10 },
+      attack: { row: 2, frames: 8, fps: 13 },
+      hurt: { row: 3, frames: 4, fps: 12 },
+      death: { row: 4, frames: 4, fps: 10 },
+    },
+  },
+  mcf_flying_eye: {
+    id: 'mcf_flying_eye',
+    url: '/sprites/enemies/mcf_flying_eye.png',
+    cellW: 150,
+    cellH: 150,
+    cols: 8,
+    footY: 92,
+    defaultFacing: 1,
+    renderScale: 0.95,
+    anims: {
+      idle: { row: 0, frames: 8, fps: 11 },
+      move: { row: 0, frames: 8, fps: 13 },
+      attack: { row: 1, frames: 8, fps: 14 },
+      hurt: { row: 2, frames: 4, fps: 12 },
+      death: { row: 3, frames: 4, fps: 10 },
+    },
+  },
+};
+
+export interface EnemySpriteSheet {
+  meta: EnemySpriteMeta;
+  img: HTMLImageElement;
+  flashCanvas: HTMLCanvasElement | null;
+  loaded: boolean;
+}
+
+let cachedEnemySheets: Record<EnemySpriteId, EnemySpriteSheet> | null = null;
+
+function buildWhiteFlashCanvas(img: HTMLImageElement): HTMLCanvasElement | null {
+  try {
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth || img.width;
+    c.height = img.naturalHeight || img.height;
+    const ctx = c.getContext('2d');
+    if (!ctx) return null;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, 0, 0);
+    ctx.globalCompositeOperation = 'source-in';
+    ctx.fillStyle = '#fff9e6';
+    ctx.fillRect(0, 0, c.width, c.height);
+    return c;
+  } catch {
+    return null;
+  }
+}
+
+export function getEnemySpriteSheets(): Record<EnemySpriteId, EnemySpriteSheet> {
+  if (cachedEnemySheets) return cachedEnemySheets;
+  const record = {} as Record<EnemySpriteId, EnemySpriteSheet>;
+  (Object.keys(ENEMY_SPRITE_META) as EnemySpriteId[]).forEach((id) => {
+    const meta = ENEMY_SPRITE_META[id];
+    const img = new Image();
+    img.decoding = 'async';
+    const entry: EnemySpriteSheet = {
+      meta,
+      img,
+      flashCanvas: null,
+      loaded: false,
+    };
+    img.onload = () => {
+      entry.loaded = true;
+      entry.flashCanvas = buildWhiteFlashCanvas(img);
+    };
+    img.src = meta.url;
+    record[id] = entry;
+  });
+  cachedEnemySheets = record;
+  return record;
+}
+

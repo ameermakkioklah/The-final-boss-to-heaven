@@ -63,6 +63,28 @@ import {
   type PlayerProfileRecord,
 } from './services/leaderboard';
 
+const ZONE2_CHECKPOINT_STORAGE_KEY = 'zone2CheckpointUnlocked';
+
+function loadZone2CheckpointUnlocked(): boolean {
+  try {
+    return window.localStorage.getItem(ZONE2_CHECKPOINT_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function saveZone2CheckpointUnlocked(unlocked: boolean): void {
+  try {
+    if (unlocked) {
+      window.localStorage.setItem(ZONE2_CHECKPOINT_STORAGE_KEY, 'true');
+    } else {
+      window.localStorage.removeItem(ZONE2_CHECKPOINT_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 const COPY = {
   ar: {
     dir: 'rtl' as const,
@@ -159,8 +181,46 @@ const COPY = {
     dragonSlainName: 'سقط التنين',
     dungeonWalkEastTag: 'اعبر الجسر شرقاً →',
     dungeonDepthsTag: 'الأعماق السفلية',
+    biomeName: {
+      arena: 'ساحة التنين الساقط',
+      ramparts: 'الأسوار المحطمة',
+      catacombs: 'سراديب السموم',
+      forge: 'مصهر الحمم والقاعات السوداء',
+      sanctum: 'معبد حارس الظلام',
+    },
+    nightborneName: 'NightBorne — حارس الظلام',
+    nightbornePhase2Tag: 'غضب الظلام 2!',
+    poisonedTag: 'مسموم!',
+    enemiesSlainLabel: (slain: number, total: number) => `الأعداء: ${slain}/${total}`,
     shrinePrompt: 'اضغط E للاستراحة عند الموقد القديم',
+    healShrinePrompt: 'اضغط E للاستراحة وتعبئة العلاج عند المزار',
+    returnZone1GatePrompt: 'اضغط E للعودة للمنطقة الأولى (إعادة قتال التنين)',
+    checkpointBannerTitle: 'تم حفظ نقطة التقدم — بداية المنطقة الثانية',
+    continueZone2Btn: 'متابعة من المنطقة الثانية (نقطة الحفظ)',
+    replayZone1Btn: 'إعادة من المنطقة الأولى (قتال التنين)',
+    returnZone1PauseBtn: 'العودة للمنطقة الأولى (التنين)',
     viewSummaryBtn: 'ملخص النصر',
+    retryZone2Btn: 'إعادة من نقطة حفظ المنطقة الثانية',
+    restartFullRunBtn: 'العودة للمنطقة الأولى (التنين)',
+    zone2DefeatTitle: 'سقط المحارب في الأعماق',
+    nightborneVictoryTitle: 'سقط حارس الظلام! (نصر ساحق)',
+    zone2EnterLog: 'دخلت الأعماق السفلية! عاد المحارب لطوره الطبيعي.',
+    shrineRestLog: 'استراحة عند المزار — امتلأت الصحة والعلاجات!',
+    checkpointSavedLog: 'تم حفظ نقطة التقدم — بداية المنطقة الثانية!',
+    returnZone1Log: 'عدت إلى المنطقة الأولى — التنين المدرع يعود للمعركة!',
+    hazardPoisonLog: (dmg: number) => `السم القاتل يُصيب المحارب (-${dmg})!`,
+    hazardLavaLog: (dmg: number) => `حمم بركانية! ضرر حارق (-${dmg})!`,
+    enemySlainLog: (name: string) => `تم القضاء على ${name}!`,
+    nightborneStartLog: 'انغلقت بوابة المعبد! حارس الظلام NightBorne يستيقظ!',
+    nightbornePhase2Log: 'المرحلة الثانية! حارس الظلام يطلق موجات الفراغ البنفسجية!',
+    nightborneDefeatedLog: 'انتصار أسطوري! انكسر ختم الظلام وسقط NightBorne!',
+    rarePickupLog: (found: number, total: number, hpGained: number) =>
+      `تم العثور على قارورة دم نادرة (${found}/${total})! (+${hpGained} HP و+1 علاج)`,
+    enemyGuardLog: (name: string) => `${name} صدّ ضربتك بدرعه! اكسر دفاعه بسلاح ثقيل!`,
+    nightborneGongLog: 'دقّ جرس الجنازة! غرق المعبد في ظلام دامس!',
+    nightborneSitupLog: 'ينهض NightBorne من الموت بصرخة الفراغ!',
+    boundEscapePrompt: 'سلاسل الجحيم! اضغط دحرجة (Shift) بسرعة للتحرر!',
+    rareRelicsLabel: (found: number, total: number) => `قوارير نادرة: ${found}/${total}`,
   },
   en: {
     dir: 'ltr' as const,
@@ -257,8 +317,46 @@ const COPY = {
     dragonSlainName: 'Dragon Slain',
     dungeonWalkEastTag: 'Cross East Bridge →',
     dungeonDepthsTag: 'Subterranean Depths',
+    biomeName: {
+      arena: 'Fallen Wyvern Arena',
+      ramparts: 'Shattered Ramparts',
+      catacombs: 'Toxic Catacombs',
+      forge: 'Magma Forge & Obsidian Halls',
+      sanctum: 'Sanctum of the NightBorne',
+    },
+    nightborneName: 'NightBorne — Void Warden',
+    nightbornePhase2Tag: 'VOID WRATH II!',
+    poisonedTag: 'POISONED!',
+    enemiesSlainLabel: (slain: number, total: number) => `Slain: ${slain}/${total}`,
     shrinePrompt: 'Press E to Rest at the Ancient Brazier',
+    healShrinePrompt: 'Press E to Rest & Refill Heals at Shrine',
+    returnZone1GatePrompt: 'Press E to Return to Zone 1 (Refight Dragon)',
+    checkpointBannerTitle: 'CHECKPOINT SAVED — ZONE 2 ENTRANCE',
+    continueZone2Btn: 'Continue — Zone 2 Checkpoint',
+    replayZone1Btn: 'Replay Zone 1 (Dragon Boss)',
+    returnZone1PauseBtn: 'Return to Zone 1 (Refight Dragon)',
     viewSummaryBtn: 'Victory Summary',
+    retryZone2Btn: 'Retry — Zone 2 Checkpoint',
+    restartFullRunBtn: 'Return to Zone 1 (Refight Dragon)',
+    zone2DefeatTitle: 'Fallen in the Depths',
+    nightborneVictoryTitle: 'NightBorne Defeated! (Zone 2 Cleared)',
+    zone2EnterLog: 'Entered Zone 2! Awakening subsided — normal Warrior form restored.',
+    shrineRestLog: 'Rested at Shrine — HP & heals refilled!',
+    checkpointSavedLog: 'CHECKPOINT SAVED — ZONE 2 ENTRANCE!',
+    returnZone1Log: 'Returned to Zone 1 — Armored Wyvern respawned for a rematch!',
+    hazardPoisonLog: (dmg: number) => `Toxic Sludge burns the Warrior (-${dmg})!`,
+    hazardLavaLog: (dmg: number) => `Molten Lava! Heavy burn damage (-${dmg})!`,
+    enemySlainLog: (name: string) => `Slain ${name}!`,
+    nightborneStartLog: 'The Sanctum Gate seals! NightBorne emerges from the void!',
+    nightbornePhase2Log: 'PHASE 2! NightBorne unleashes purple void shockwaves!',
+    nightborneDefeatedLog: 'VICTORY! NightBorne shattered and the Sanctum is cleared!',
+    rarePickupLog: (found: number, total: number, hpGained: number) =>
+      `Found Rare Blood Relic (${found}/${total})! +${hpGained} HP & +1 Flask`,
+    enemyGuardLog: (name: string) => `${name} blocked your strike! Use a heavy weapon to break guard!`,
+    nightborneGongLog: 'THE FUNERAL GONG TOLLS! Pitch darkness engulfs the Sanctum!',
+    nightborneSitupLog: 'NIGHTBORNE SITS UP FROM DEATH! The Undertaker refuses to fall!',
+    boundEscapePrompt: "HELL'S GATE BIND! MASH ROLL (SHIFT) TO BREAK FREE!",
+    rareRelicsLabel: (found: number, total: number) => `Relics: ${found}/${total}`,
   },
 };
 
@@ -291,6 +389,21 @@ function DragonPixelIcon({ phase2 = false }: { phase2?: boolean }) {
       <rect x="4" y="10" width="8" height="4" fill={phase2 ? '#632036' : '#d4bfd1'} />
       <rect x="6" y="11" width="4" height="3" fill={phase2 ? '#ff7b24' : '#75f5ff'} />
       <rect x="7" y="11" width="2" height="2" fill="#fff7d6" />
+    </svg>
+  );
+}
+
+function NightBornePixelIcon({ phase2 = false }: { phase2?: boolean }) {
+  return (
+    <svg viewBox="0 0 16 16" className="w-5 h-5 pixelated shrink-0" aria-hidden="true">
+      <rect x="3" y="1" width="2" height="4" fill={phase2 ? '#f0abfc' : '#a855f7'} />
+      <rect x="11" y="1" width="2" height="4" fill={phase2 ? '#f0abfc' : '#a855f7'} />
+      <rect x="4" y="4" width="8" height="6" fill="#170b2b" />
+      <rect x="5" y="6" width="2" height="2" fill={phase2 ? '#ffffff' : '#e879f9'} />
+      <rect x="9" y="6" width="2" height="2" fill={phase2 ? '#ffffff' : '#e879f9'} />
+      <rect x="3" y="10" width="10" height="4" fill="#2e1065" />
+      <rect x="6" y="10" width="4" height="3" fill={phase2 ? '#e879f9' : '#9333ea'} />
+      <rect x="13" y="5" width="2" height="8" fill={phase2 ? '#f5d0fe' : '#c084fc'} />
     </svg>
   );
 }
@@ -344,6 +457,34 @@ function formatCombatEvent(event: CombatEvent, t: typeof COPY.ar | typeof COPY.e
       return t.furiousLog;
     case 'last_dance':
       return t.lastDanceLog;
+    case 'zone2_enter':
+      return t.zone2EnterLog;
+    case 'shrine_rest':
+      return t.shrineRestLog;
+    case 'hazard_poison':
+      return t.hazardPoisonLog(event.dmg);
+    case 'hazard_lava':
+      return t.hazardLavaLog(event.dmg);
+    case 'enemy_slain':
+      return t.enemySlainLog(event.enemyName);
+    case 'nightborne_start':
+      return t.nightborneStartLog;
+    case 'nightborne_phase2':
+      return t.nightbornePhase2Log;
+    case 'nightborne_defeated':
+      return t.nightborneDefeatedLog;
+    case 'checkpoint_saved':
+      return t.checkpointSavedLog;
+    case 'return_zone1':
+      return t.returnZone1Log;
+    case 'rare_pickup':
+      return t.rarePickupLog(event.found, event.total, event.hpGained);
+    case 'enemy_guard':
+      return t.enemyGuardLog(event.enemyName ?? 'Enemy');
+    case 'nightborne_gong':
+      return t.nightborneGongLog;
+    case 'nightborne_situp':
+      return t.nightborneSitupLog;
   }
 }
 
@@ -362,6 +503,9 @@ export default function App() {
   const [swapSides, setSwapSides] = useState(false);
   const [sidePanel, setSidePanel] = useState<'leaderboard' | 'code'>('leaderboard');
   const [gameState, setGameState] = useState<GameState>('TITLE');
+  const [zone2CheckpointUnlocked, setZone2CheckpointUnlocked] = useState<boolean>(() =>
+    loadZone2CheckpointUnlocked(),
+  );
   const [connectedController, setConnectedController] = useState<ConnectedControllerInfo | null>(
     null,
   );
@@ -423,6 +567,7 @@ export default function App() {
     warriorMaxHp: BATTLE_CONFIG.warriorBaseHp,
     warriorShield: 0,
     warriorAwakened: false,
+    warriorPoisoned: false,
     healCharges: BATTLE_CONFIG.maxHealCharges,
     maxHealCharges: BATTLE_CONFIG.maxHealCharges,
     dragonHp: BATTLE_CONFIG.dragonMaxHp,
@@ -445,7 +590,24 @@ export default function App() {
     dragonFurious: false,
     dragonDefeated: false,
     inDungeon: false,
+    zone2Biome: 'arena',
     nearOverlookShrine: false,
+    nearHealShrine: false,
+    nearReturnToZone1Gate: false,
+    zone2CheckpointLit: loadZone2CheckpointUnlocked(),
+    zone2CheckpointBannerActive: false,
+    zone2EnemiesSlain: 0,
+    zone2EnemiesTotal: 30,
+    nightborneActive: false,
+    nightborneHp: BATTLE_CONFIG.nightborneMaxHp,
+    nightborneMaxHp: BATTLE_CONFIG.nightborneMaxHp,
+    nightbornePhase2: false,
+    nightborneStunned: false,
+    nightborneDefeated: false,
+    warriorBound: false,
+    rarePickupsFound: 0,
+    rarePickupsTotal: 4,
+    nightborneMoveLabel: null,
     lastDanceCinematic: false,
     lastDanceBannerActive: false,
     lastDanceMode: false,
@@ -603,7 +765,12 @@ export default function App() {
   // Keep latest match-recording handler in refs so canvas engine callbacks never see stale state
   const recordMatchOutcomeRef = useRef<(battleSummary: BattleSummary) => void>(() => {});
   recordMatchOutcomeRef.current = (battleSummary: BattleSummary) => {
-    if (!activeSession || !battleSummary.winner) return;
+    if (
+      !activeSession ||
+      (battleSummary.winner !== 'warrior' && battleSummary.winner !== 'dragon')
+    ) {
+      return;
+    }
 
     if (activeSession.mode === 'online' && auth.currentUser) {
       setIsSubmittingMatch(true);
@@ -636,7 +803,9 @@ export default function App() {
   handleBattleEndRef.current = (battleSummary: BattleSummary) => {
     setSummary(battleSummary);
     setGameState('GAME_OVER');
-    recordMatchOutcomeRef.current(battleSummary);
+    if (battleSummary.winner === 'dragon') {
+      recordMatchOutcomeRef.current(battleSummary);
+    }
   };
 
   useEffect(() => {
@@ -648,7 +817,13 @@ export default function App() {
       },
       onDragonVictory: (battleSummary) => {
         setSummary(battleSummary);
+        saveZone2CheckpointUnlocked(true);
+        setZone2CheckpointUnlocked(true);
         recordMatchOutcomeRef.current(battleSummary);
+      },
+      onZone2CheckpointUnlocked: () => {
+        saveZone2CheckpointUnlocked(true);
+        setZone2CheckpointUnlocked(true);
       },
       onBattleEnd: (battleSummary) => {
         handleBattleEndRef.current(battleSummary);
@@ -657,6 +832,7 @@ export default function App() {
         setDialogueCue(cue);
       },
     });
+    engine.setZone2CheckpointUnlocked(loadZone2CheckpointUnlocked());
     engineRef.current = engine;
     engine.start();
     cutsceneVoice.preloadCutsceneVoices();
@@ -691,10 +867,13 @@ export default function App() {
 
   useEffect(() => {
     if (gameState !== 'PLAYING') return;
-    const isEnding =
-      (hud.dragonHp <= 0 && !hud.dragonTransforming) ||
-      hud.warriorHp <= 0;
-    if (isEnding) {
+    if (hud.warriorHp <= 0 || hud.nightborneDefeated) {
+      bossMusic.setIntensity('ending');
+    } else if (hud.nightborneActive) {
+      bossMusic.setIntensity(hud.nightbornePhase2 ? 'nightborne_phase2' : 'nightborne');
+    } else if (hud.dragonDefeated) {
+      bossMusic.setIntensity('zone2_explore');
+    } else if (hud.dragonHp <= 0 && !hud.dragonTransforming) {
       bossMusic.setIntensity('ending');
     } else if (hud.cutsceneActive) {
       bossMusic.setIntensity('intro');
@@ -708,12 +887,16 @@ export default function App() {
   }, [
     gameState,
     hud.cutsceneActive,
+    hud.dragonDefeated,
     hud.dragonHp,
     hud.warriorHp,
     hud.dragonTransforming,
     hud.lastDanceMode,
     hud.lastDanceCinematic,
     hud.dragonPhase2,
+    hud.nightborneActive,
+    hud.nightbornePhase2,
+    hud.nightborneDefeated,
   ]);
 
   const formatAuthActionError = useCallback(
@@ -1079,6 +1262,73 @@ export default function App() {
     [activeSession],
   );
 
+  const startFromZone2Checkpoint = useCallback(() => {
+    if (!activeSession) {
+      setRegModalOpen(true);
+      return;
+    }
+    cutsceneVoice.unlock();
+    sound.playUiTick();
+    setDialogueCue(null);
+    engineRef.current?.startAtZone2Checkpoint();
+    bossMusic.start('combat');
+    setSummary({
+      winner: null,
+      durationSec: 0,
+      durationMs: 0,
+      damageDealt: 0,
+      damageTaken: 0,
+      totalHealed: 0,
+      attacksLanded: 0,
+      critsLanded: 0,
+      parriesLanded: 0,
+    });
+    setGameState('PLAYING');
+    window.requestAnimationFrame(() => {
+      gameStageRef.current?.focus({ preventScroll: true });
+    });
+  }, [activeSession]);
+
+  const retryZone2 = useCallback(() => {
+    cutsceneVoice.unlock();
+    sound.playUiTick();
+    setDialogueCue(null);
+    engineRef.current?.retryZone2();
+    bossMusic.start('combat');
+    setSummary((prev) => ({ ...prev, winner: null }));
+    setGameState('PLAYING');
+    window.requestAnimationFrame(() => {
+      gameStageRef.current?.focus({ preventScroll: true });
+    });
+  }, []);
+
+  const returnToZone1RefightDragon = useCallback(() => {
+    if (!activeSession) {
+      setRegModalOpen(true);
+      return;
+    }
+    cutsceneVoice.unlock();
+    sound.playUiTick();
+    setDialogueCue(null);
+    engineRef.current?.returnToZone1RefightDragon();
+    bossMusic.start('combat');
+    setSummary({
+      winner: null,
+      durationSec: 0,
+      durationMs: 0,
+      damageDealt: 0,
+      damageTaken: 0,
+      totalHealed: 0,
+      attacksLanded: 0,
+      critsLanded: 0,
+      parriesLanded: 0,
+    });
+    setGameState('PLAYING');
+    window.requestAnimationFrame(() => {
+      gameStageRef.current?.focus({ preventScroll: true });
+    });
+  }, [activeSession]);
+
   const returnToTitle = useCallback(() => {
     sound.playUiTick();
     cutsceneVoice.stopSpeech();
@@ -1123,7 +1373,13 @@ export default function App() {
       if (gameState === 'TITLE' || gameState === 'GAME_OVER') {
         if (code === 'Enter' || code === 'NumpadEnter' || code === 'Space') {
           e.preventDefault();
-          startNewBattle(false);
+          if (gameState === 'GAME_OVER' && summary.winner === 'zone2_defeat') {
+            retryZone2();
+          } else if (gameState === 'TITLE' && zone2CheckpointUnlocked) {
+            startFromZone2Checkpoint();
+          } else {
+            startNewBattle(false);
+          }
         }
         return;
       }
@@ -1201,7 +1457,16 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [gameState, regModalOpen, startNewBattle, toggleMute]);
+  }, [
+    gameState,
+    regModalOpen,
+    retryZone2,
+    startFromZone2Checkpoint,
+    startNewBattle,
+    summary.winner,
+    toggleMute,
+    zone2CheckpointUnlocked,
+  ]);
 
   // Gamepad API Support (Xbox, PS4 DualShock 4, PS5 DualSense & Generic USB/Bluetooth Controllers)
   const gamepadManagerRef = useRef<GamepadManager | null>(null);
@@ -1249,8 +1514,22 @@ export default function App() {
       setGameState((prev) => (prev === 'PLAYING' ? 'PAUSED' : prev === 'PAUSED' ? 'PLAYING' : prev));
     },
     onSkipCutscene: () => engineRef.current?.skipCutscene(),
-    onStartOrConfirm: () => startNewBattle(false),
-    onRestartBattle: () => startNewBattle(false),
+    onStartOrConfirm: () => {
+      if (gameState === 'GAME_OVER' && summary.winner === 'zone2_defeat') {
+        retryZone2();
+      } else if (gameState === 'TITLE' && zone2CheckpointUnlocked) {
+        startFromZone2Checkpoint();
+      } else {
+        startNewBattle(false);
+      }
+    },
+    onRestartBattle: () => {
+      if (gameState === 'GAME_OVER' && summary.winner === 'zone2_defeat') {
+        retryZone2();
+      } else {
+        startNewBattle(false);
+      }
+    },
     onReturnToTitle: () => returnToTitle(),
     onConnectionChange: (info: ConnectedControllerInfo | null) => setConnectedController(info),
   };
@@ -1312,13 +1591,23 @@ export default function App() {
       case 'dragon_phase2':
       case 'warrior_awakening':
       case 'last_dance':
+      case 'nightborne_start':
+      case 'nightborne_phase2':
+      case 'nightborne_defeated':
         manager.rumble(220, 0.75, 0.95);
+        break;
+      case 'hazard_lava':
+        manager.rumble(150, 0.55, 0.85);
         break;
     }
   }, [connectedController, gameState, hud.lastEvent]);
 
   const warriorBarPct = Math.min(100, Math.round((hud.warriorHp / Math.max(1, hud.warriorMaxHp)) * 100));
   const dragonBarPct = Math.min(100, Math.round((hud.dragonHp / Math.max(1, hud.dragonMaxHp)) * 100));
+  const nightborneBarPct = Math.min(
+    100,
+    Math.round((hud.nightborneHp / Math.max(1, hud.nightborneMaxHp)) * 100),
+  );
   const isOverhealed = hud.warriorHp > hud.warriorMaxHp;
   const battleLog = formatCombatEvent(hud.lastEvent, t);
   const activeWinner = gameState === 'GAME_OVER' ? summary.winner : null;
@@ -1566,13 +1855,32 @@ export default function App() {
                   </h1>
 
                   <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => startNewBattle(false)}
-                      className="h-11 px-7 border-2 border-amber-300 bg-[#d9483b] hover:bg-[#eb594b] active:translate-y-0.5 text-white font-bold text-sm sm:text-base tracking-wide pixel-frame transition-transform duration-150 cursor-pointer whitespace-nowrap"
-                    >
-                      {t.startBtn}
-                    </button>
+                    {zone2CheckpointUnlocked ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={startFromZone2Checkpoint}
+                          className="h-11 px-6 border-2 border-amber-300 bg-[#0f766e] hover:bg-[#115e59] active:translate-y-0.5 text-white font-bold text-sm sm:text-base tracking-wide pixel-frame transition-transform duration-150 cursor-pointer whitespace-nowrap shadow-[0_0_16px_rgba(45,212,191,0.35)]"
+                        >
+                          {t.continueZone2Btn}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => startNewBattle(false)}
+                          className="h-11 px-5 border-2 border-[#d9483b] bg-[#2a151b]/92 hover:bg-[#3e1d25] active:translate-y-0.5 text-amber-100 font-bold text-xs sm:text-sm tracking-wide pixel-frame transition-colors duration-150 cursor-pointer whitespace-nowrap"
+                        >
+                          {t.replayZone1Btn}
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => startNewBattle(false)}
+                        className="h-11 px-7 border-2 border-amber-300 bg-[#d9483b] hover:bg-[#eb594b] active:translate-y-0.5 text-white font-bold text-sm sm:text-base tracking-wide pixel-frame transition-transform duration-150 cursor-pointer whitespace-nowrap"
+                      >
+                        {t.startBtn}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={toggleFullscreen}
@@ -1628,6 +1936,19 @@ export default function App() {
               </div>
             )}
 
+            {/* POST-DRAGON ZONE 2 CHECKPOINT SAVED BANNER */}
+            {gameState === 'PLAYING' && hud.zone2CheckpointBannerActive && (
+              <div className="absolute inset-x-0 top-16 sm:top-20 z-20 flex justify-center pointer-events-none px-4">
+                <div className="px-5 py-2.5 bg-[#120e1e]/94 border-2 border-amber-300 pixel-frame shadow-[0_0_24px_rgba(251,191,36,0.45)] text-center">
+                  <div className="w-full h-[1px] bg-gradient-to-r from-transparent via-amber-300 to-transparent mb-1.5" />
+                  <p className="font-pixel text-xs sm:text-base font-bold tracking-wider text-amber-200 drop-shadow-[0_2px_0_#140b18]">
+                    {t.checkpointBannerTitle}
+                  </p>
+                  <div className="w-full h-[1px] bg-gradient-to-r from-transparent via-amber-400 to-transparent mt-1.5" />
+                </div>
+              </div>
+            )}
+
             {/* CUTSCENE SUBTITLES & DYNAMIC BOSS BANTER */}
             {gameState === 'PLAYING' && (
               <DialogueBox
@@ -1653,7 +1974,11 @@ export default function App() {
                   <div className="flex flex-col items-start gap-1.5 max-w-[245px] w-full">
                     <div
                       className={`w-full bg-[#161124]/92 border-2 px-2.5 py-1.5 pixel-frame ${
-                        hud.warriorAwakened ? 'border-amber-400' : 'border-[#473d61]'
+                        hud.warriorPoisoned
+                          ? 'border-lime-400 shadow-[0_0_8px_rgba(132,204,22,0.45)]'
+                          : hud.warriorAwakened
+                            ? 'border-amber-400'
+                            : 'border-[#473d61]'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1.5">
@@ -1665,27 +1990,35 @@ export default function App() {
                         </div>
                         <span
                           className={`text-[10px] font-mono-num whitespace-nowrap ${
-                            hud.warriorAwakened ? 'text-amber-300 font-bold' : 'text-sky-300'
+                            hud.warriorPoisoned
+                              ? 'text-lime-300 font-bold animate-pulse'
+                              : hud.warriorAwakened
+                                ? 'text-amber-300 font-bold'
+                                : 'text-sky-300'
                           }`}
                         >
-                          {hud.warriorAwakened
-                            ? `${t.awakenedTag} · ${t.tripleJumpTag}`
-                            : hud.dragonPhase2
-                              ? t.tripleJumpTag
-                              : `${t.dmgLabel}: ${BATTLE_CONFIG.warriorDmg}`}
+                          {hud.warriorPoisoned
+                            ? t.poisonedTag
+                            : hud.warriorAwakened
+                              ? `${t.awakenedTag} · ${t.tripleJumpTag}`
+                              : hud.maxJumps >= 3
+                                ? t.tripleJumpTag
+                                : `${t.dmgLabel}: ${BATTLE_CONFIG.warriorDmg}`}
                         </span>
                       </div>
 
                       <div className="mt-1 h-3 w-full bg-[#0c0914] border border-[#3a3152] p-0.5 flex gap-0.5">
                         <div
                           className={`h-full transition-all duration-150 ${
-                            hud.warriorAwakened
-                              ? 'bg-gradient-to-r from-orange-500 via-amber-400 to-yellow-300'
-                              : isOverhealed
-                                ? 'bg-emerald-400'
-                                : warriorBarPct <= 30
-                                  ? 'bg-rose-500'
-                                  : 'bg-emerald-500'
+                            hud.warriorPoisoned
+                              ? 'bg-gradient-to-r from-lime-500 via-emerald-400 to-lime-300'
+                              : hud.warriorAwakened
+                                ? 'bg-gradient-to-r from-orange-500 via-amber-400 to-yellow-300'
+                                : isOverhealed
+                                  ? 'bg-emerald-400'
+                                  : warriorBarPct <= 30
+                                    ? 'bg-rose-500'
+                                    : 'bg-emerald-500'
                           }`}
                           style={{ width: `${warriorBarPct}%` }}
                         />
@@ -1818,28 +2151,111 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Armored Wyvern Boss HP / Post-Boss Subterranean Exploration Indicator */}
+                  {/* Armored Wyvern Boss HP / NightBorne Boss HP / Zone 2 Biome HUD */}
                   {hud.dragonDefeated ? (
-                    <div className="bg-[#0e1b24]/92 border-2 border-teal-500/60 px-2.5 py-1.5 pixel-frame max-w-[245px] justify-self-end w-full pointer-events-auto">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-bold text-teal-200 truncate">
-                          {hud.inDungeon ? t.dungeonDepthsTag : t.dungeonWalkEastTag}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            sound.playUiTick();
-                            engineRef.current?.completeExploration();
-                          }}
-                          className="h-6 px-2 border border-amber-400/70 bg-[#231932] hover:border-amber-300 text-[10px] font-bold text-amber-200 cursor-pointer whitespace-nowrap shrink-0"
-                        >
-                          {t.viewSummaryBtn}
-                        </button>
+                    hud.nightborneActive ? (
+                      <div
+                        className={`bg-[#140a24]/94 border-2 px-2.5 py-1.5 pixel-frame max-w-[260px] justify-self-end w-full ${
+                          hud.nightbornePhase2
+                            ? 'border-fuchsia-400 shadow-[0_0_14px_rgba(192,132,252,0.55)]'
+                            : 'border-purple-500 shadow-[0_0_10px_rgba(147,51,234,0.4)]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span
+                            className={`text-[10px] font-mono-num whitespace-nowrap ${
+                              hud.nightborneStunned
+                                ? 'text-amber-300 font-bold'
+                                : hud.nightbornePhase2
+                                  ? 'text-fuchsia-300 font-bold animate-pulse'
+                                  : 'text-purple-300'
+                            }`}
+                          >
+                            {hud.nightborneStunned
+                              ? t.stunnedTag
+                              : hud.nightbornePhase2
+                                ? t.nightbornePhase2Tag
+                                : 'BOSS'}
+                          </span>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-bold text-xs text-purple-100 truncate">
+                              {t.nightborneName}
+                            </span>
+                            <NightBornePixelIcon phase2={hud.nightbornePhase2} />
+                          </div>
+                        </div>
+
+                        <div className="mt-1 h-3 w-full bg-[#090414] border border-purple-700/80 p-0.5">
+                          <div
+                            className={`h-full transition-all duration-100 ml-auto ${
+                              hud.nightborneStunned
+                                ? 'bg-amber-400'
+                                : hud.nightbornePhase2
+                                  ? 'bg-gradient-to-r from-fuchsia-400 via-purple-500 to-violet-700'
+                                  : 'bg-gradient-to-r from-purple-400 via-violet-600 to-indigo-700'
+                            }`}
+                            style={{ width: `${nightborneBarPct}%` }}
+                          />
+                        </div>
+
+                        <div className="mt-0.5 flex items-center justify-between text-[11px] font-mono-num">
+                          <span className="text-purple-300/80">/ {hud.nightborneMaxHp}</span>
+                          <span className="text-purple-100">
+                            {t.hpLabel}: {hud.nightborneHp}
+                          </span>
+                        </div>
                       </div>
-                      <div className="mt-1 text-[10px] font-mono-num text-[#a8c5cf] truncate">
-                        {t.dragonSlainName}
+                    ) : (
+                      <div
+                        className={`px-2.5 py-1.5 pixel-frame max-w-[260px] justify-self-end w-full pointer-events-auto border-2 ${
+                          hud.zone2Biome === 'forge'
+                            ? 'bg-[#21100c]/92 border-orange-500/75'
+                            : hud.zone2Biome === 'sanctum'
+                              ? 'bg-[#170c26]/92 border-purple-400/75'
+                              : hud.zone2Biome === 'catacombs'
+                                ? 'bg-[#0b1f1a]/92 border-emerald-400/70'
+                                : 'bg-[#0e1b24]/92 border-teal-500/65'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={`text-[11px] font-bold truncate ${
+                              hud.zone2Biome === 'forge'
+                                ? 'text-orange-200'
+                                : hud.zone2Biome === 'sanctum'
+                                  ? 'text-purple-200'
+                                  : hud.zone2Biome === 'catacombs'
+                                    ? 'text-emerald-200'
+                                    : 'text-teal-200'
+                            }`}
+                          >
+                            {hud.inDungeon ? t.biomeName[hud.zone2Biome] : t.dungeonWalkEastTag}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              sound.playUiTick();
+                              engineRef.current?.completeExploration();
+                            }}
+                            className="h-6 px-2 border border-amber-400/70 bg-[#231932] hover:border-amber-300 text-[10px] font-bold text-amber-200 cursor-pointer whitespace-nowrap shrink-0"
+                          >
+                            {t.viewSummaryBtn}
+                          </button>
+                        </div>
+                        <div className="mt-1 flex items-center justify-between gap-2 text-[10px] font-mono-num text-[#b8ccd6]">
+                          <span className="truncate">
+                            {hud.inDungeon
+                              ? t.enemiesSlainLabel(hud.zone2EnemiesSlain, hud.zone2EnemiesTotal)
+                              : t.dragonSlainName}
+                          </span>
+                          {hud.inDungeon && (
+                            <span className="text-rose-300 shrink-0 font-bold">
+                              {t.rareRelicsLabel(hud.rarePickupsFound, hud.rarePickupsTotal)}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                    </div>
+                    )
                   ) : (
                     <div
                       className={`bg-[#161124]/92 border-2 px-2.5 py-1.5 pixel-frame max-w-[245px] justify-self-end w-full ${
@@ -1919,8 +2335,29 @@ export default function App() {
                   )}
                 </div>
 
-                {/* Ancient Brazier Prompt at Eastern Dungeon Overlook */}
-                {gameState === 'PLAYING' && hud.nearOverlookShrine && (
+                {/* NightBorne Undertaker Signature Move Callout + Hell's Gate Bind Escape Banner */}
+                {gameState === 'PLAYING' && hud.nightborneActive && hud.nightborneMoveLabel && (
+                  <div className="self-center pointer-events-none">
+                    <div className="px-4 py-1 border-2 border-fuchsia-400/90 bg-[#140724]/92 pixel-frame shadow-[0_0_18px_rgba(192,132,252,0.6)]">
+                      <span className="font-pixel text-[11px] sm:text-xs font-bold tracking-widest uppercase text-fuchsia-200">
+                        {hud.nightborneMoveLabel}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {gameState === 'PLAYING' && hud.warriorBound && (
+                  <div className="self-center pointer-events-none">
+                    <div className="px-4 py-1.5 border-2 border-fuchsia-300 bg-[#240736]/95 pixel-frame animate-pulse shadow-[0_0_20px_rgba(232,121,249,0.75)]">
+                      <span className="font-pixel text-xs sm:text-sm font-black tracking-wide text-white">
+                        {t.boundEscapePrompt}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Zone 2 Optional Return-to-Zone-1 Archway Interactive Prompt */}
+                {gameState === 'PLAYING' && hud.nearReturnToZone1Gate && (
                   <div className="self-center pointer-events-auto">
                     <button
                       type="button"
@@ -1928,9 +2365,9 @@ export default function App() {
                         e.stopPropagation();
                         engineRef.current?.triggerInteract();
                       }}
-                      className="px-3.5 py-1.5 border-2 border-teal-300/80 bg-[#0d1c24]/92 hover:border-amber-300 text-teal-100 text-xs font-bold pixel-frame cursor-pointer whitespace-nowrap"
+                      className="px-3.5 py-1.5 border-2 border-orange-400 bg-[#261214]/94 hover:border-amber-300 text-orange-100 shadow-[0_0_14px_rgba(249,115,22,0.45)] text-xs font-bold pixel-frame cursor-pointer whitespace-nowrap"
                     >
-                      {t.shrinePrompt}
+                      {t.returnZone1GatePrompt}
                     </button>
                   </div>
                 )}
@@ -2195,17 +2632,35 @@ export default function App() {
                     </button>
 
                     {hud.dragonDefeated && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          sound.playUiTick();
-                          setGameState('PLAYING');
-                          engineRef.current?.completeExploration();
-                        }}
-                        className="h-10 px-4 border-2 border-teal-400/75 bg-[#0e242e] hover:border-amber-300 text-teal-100 font-bold text-sm transition-colors duration-150 cursor-pointer whitespace-nowrap"
-                      >
-                        {t.viewSummaryBtn}
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={retryZone2}
+                          className="h-10 px-4 border-2 border-purple-400/80 bg-[#231438] hover:border-amber-300 text-purple-100 font-bold text-sm transition-colors duration-150 cursor-pointer whitespace-nowrap"
+                        >
+                          {t.retryZone2Btn}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={returnToZone1RefightDragon}
+                          className="h-10 px-4 border-2 border-orange-400/80 bg-[#2e1612] hover:border-amber-300 text-orange-100 font-bold text-sm transition-colors duration-150 cursor-pointer whitespace-nowrap"
+                        >
+                          {t.returnZone1PauseBtn}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            sound.playUiTick();
+                            setGameState('PLAYING');
+                            engineRef.current?.completeExploration();
+                          }}
+                          className="h-10 px-4 border-2 border-teal-400/75 bg-[#0e242e] hover:border-amber-300 text-teal-100 font-bold text-sm transition-colors duration-150 cursor-pointer whitespace-nowrap"
+                        >
+                          {t.viewSummaryBtn}
+                        </button>
+                      </>
                     )}
 
                     <button
@@ -2269,9 +2724,28 @@ export default function App() {
             {/* VICTORY / GAME OVER MODAL */}
             {gameState === 'GAME_OVER' && (
               <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#09070f]/84 p-4">
-                <div className="w-full max-w-sm bg-[#181326] border-2 border-[#6a5a91] p-5 pixel-frame text-center">
-                  <div className="flex justify-center mb-2">
-                    {summary.winner === 'warrior' ? (
+                <div
+                  className={`w-full max-w-sm bg-[#181326] border-2 p-5 pixel-frame text-center ${
+                    summary.winner === 'nightborne_victory'
+                      ? 'border-purple-400 shadow-[0_0_24px_rgba(168,85,247,0.45)]'
+                      : summary.winner === 'zone2_defeat'
+                        ? 'border-rose-500/80'
+                        : 'border-[#6a5a91]'
+                  }`}
+                >
+                  <div className="flex justify-center items-center gap-2 mb-2">
+                    {summary.winner === 'nightborne_victory' ? (
+                      <>
+                        <WarriorPixelIcon />
+                        <NightBornePixelIcon phase2 />
+                      </>
+                    ) : summary.winner === 'zone2_defeat' ? (
+                      hud.nightborneActive ? (
+                        <NightBornePixelIcon phase2={hud.nightbornePhase2} />
+                      ) : (
+                        <WarriorPixelIcon />
+                      )
+                    ) : summary.winner === 'warrior' ? (
                       <WarriorPixelIcon />
                     ) : (
                       <DragonPixelIcon phase2={hud.dragonPhase2} />
@@ -2280,17 +2754,34 @@ export default function App() {
 
                   <h2
                     className={`font-pixel text-lg sm:text-xl font-bold ${
-                      summary.winner === 'warrior' ? 'text-emerald-300' : 'text-rose-400'
+                      summary.winner === 'nightborne_victory'
+                        ? 'text-purple-300'
+                        : summary.winner === 'warrior'
+                          ? 'text-emerald-300'
+                          : 'text-rose-400'
                     }`}
                   >
-                    {summary.winner === 'warrior' ? t.warriorWins : t.dragonWins}
+                    {summary.winner === 'nightborne_victory'
+                      ? t.nightborneVictoryTitle
+                      : summary.winner === 'zone2_defeat'
+                        ? t.zone2DefeatTitle
+                        : summary.winner === 'warrior'
+                          ? t.warriorWins
+                          : t.dragonWins}
                   </h2>
 
-                  {activeSession && (
-                    <p className="mt-1 text-[11px] font-mono-num text-[#cbbfe0]">
-                      {activeSession.playerName} ·{' '}
-                      {activeSession.mode === 'online' ? t.recordedOnlineTag : t.recordedLocalTag}
+                  {summary.winner === 'nightborne_victory' || summary.winner === 'zone2_defeat' ? (
+                    <p className="mt-1 text-[11px] font-mono-num text-purple-200/90">
+                      {t.biomeName[hud.zone2Biome]} ·{' '}
+                      {t.enemiesSlainLabel(hud.zone2EnemiesSlain, hud.zone2EnemiesTotal)}
                     </p>
+                  ) : (
+                    activeSession && (
+                      <p className="mt-1 text-[11px] font-mono-num text-[#cbbfe0]">
+                        {activeSession.playerName} ·{' '}
+                        {activeSession.mode === 'online' ? t.recordedOnlineTag : t.recordedLocalTag}
+                      </p>
+                    )
                   )}
 
                   <div className="mt-4 grid grid-cols-2 gap-2 text-xs">
@@ -2320,29 +2811,50 @@ export default function App() {
                     </div>
                   </div>
 
-                  {activeSession?.mode === 'local' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRegError(null);
-                        setRegModalOpen(true);
-                      }}
-                      className="mt-3 w-full h-9 px-3 border border-amber-400/70 bg-[#2a1d18] hover:bg-[#38251e] text-amber-200 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <Globe className="w-3.5 h-3.5 text-amber-300" />
-                      <span>{t.syncResultOnlineBtn}</span>
-                    </button>
-                  )}
+                  {activeSession?.mode === 'local' &&
+                    (summary.winner === 'warrior' || summary.winner === 'dragon') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRegError(null);
+                          setRegModalOpen(true);
+                        }}
+                        className="mt-3 w-full h-9 px-3 border border-amber-400/70 bg-[#2a1d18] hover:bg-[#38251e] text-amber-200 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Globe className="w-3.5 h-3.5 text-amber-300" />
+                        <span>{t.syncResultOnlineBtn}</span>
+                      </button>
+                    )}
 
-                  <div className="mt-4 flex flex-col sm:flex-row gap-2.5 justify-center">
-                    <button
-                      type="button"
-                      onClick={() => startNewBattle(false)}
-                      className="h-11 px-6 border-2 border-amber-300 bg-[#d9483b] hover:bg-[#eb594b] text-white font-bold text-sm flex items-center justify-center gap-2 pixel-frame transition-colors duration-150 cursor-pointer whitespace-nowrap"
-                    >
-                      <RotateCcw className="w-4 h-4" />
-                      <span>{t.playAgain}</span>
-                    </button>
+                  <div className="mt-4 flex flex-col sm:flex-row gap-2.5 justify-center flex-wrap">
+                    {summary.winner === 'zone2_defeat' ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={retryZone2}
+                          className="h-11 px-5 border-2 border-purple-300 bg-[#6b21a8] hover:bg-[#7e22ce] text-white font-bold text-sm flex items-center justify-center gap-2 pixel-frame transition-colors duration-150 cursor-pointer whitespace-nowrap"
+                        >
+                          <RotateCcw className="w-4 h-4" />
+                          <span>{t.retryZone2Btn}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={returnToZone1RefightDragon}
+                          className="h-11 px-4 border-2 border-orange-400/70 bg-[#2a1514] hover:border-amber-300 text-orange-100 font-bold text-xs transition-colors duration-150 cursor-pointer whitespace-nowrap"
+                        >
+                          {t.restartFullRunBtn}
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => startNewBattle(false)}
+                        className="h-11 px-6 border-2 border-amber-300 bg-[#d9483b] hover:bg-[#eb594b] text-white font-bold text-sm flex items-center justify-center gap-2 pixel-frame transition-colors duration-150 cursor-pointer whitespace-nowrap"
+                      >
+                        <RotateCcw className="w-4 h-4" />
+                        <span>{t.playAgain}</span>
+                      </button>
+                    )}
 
                     <button
                       type="button"
