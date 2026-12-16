@@ -207,6 +207,7 @@ class BossMusicEngine {
   private running = false;
   private paused = false;
   private muted = false;
+  private volume = 0.75;
   private ducked = false;
   private mode: BossMusicMode = 'combat';
   private timerId: number | null = null;
@@ -227,7 +228,7 @@ class BossMusicEngine {
         this.ctx = ctx;
 
         const master = ctx.createGain();
-        master.gain.value = this.muted || this.paused ? 0 : 1;
+        master.gain.value = this.muted || this.paused ? 0 : Math.max(0.0001, this.volume);
         master.connect(ctx.destination);
         this.masterGain = master;
 
@@ -446,12 +447,21 @@ class BossMusicEngine {
 
   public triggerFuneralGong(velocity = 0.75): void {
     const ctx = this.ensureGraph();
-    if (!ctx || this.muted || this.paused) return;
+    if (!ctx || this.muted || this.paused || this.volume <= 0.005) return;
     try {
       this.playFuneralGong(ctx.currentTime + 0.01, velocity, 65.41);
     } catch {
       // Ignore
     }
+  }
+
+  public setVolume(vol: number): void {
+    this.volume = Math.max(0, Math.min(1, vol));
+    this.updateMixGains(0.05);
+  }
+
+  public getVolume(): number {
+    return this.volume;
   }
 
   public setMuted(muted: boolean): void {
@@ -495,7 +505,10 @@ class BossMusicEngine {
     if (!this.ctx || !this.masterGain || !this.musicGain) return;
     try {
       const now = this.ctx.currentTime;
-      const masterTarget = this.muted || this.paused || !this.running ? 0.0001 : 1.0;
+      const masterTarget =
+        this.muted || this.paused || !this.running || this.volume <= 0.005
+          ? 0.0001
+          : Math.max(0.0001, this.volume);
       const baseVol =
         this.mode === 'intro' || this.mode === 'zone2_explore'
           ? 0.28

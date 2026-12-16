@@ -19,7 +19,7 @@ import {
   type EnemySpriteId,
   type EnemySpriteSheet,
 } from './sprites';
-import { BATTLE_CONFIG, type WeaponWeightClass } from './types';
+import { BATTLE_CONFIG, type EquipTier, type WeaponWeightClass } from './types';
 
 export interface HitRect {
   x: number;
@@ -83,6 +83,9 @@ export interface EnemyUpdateCallbacks {
       | 'boss_death'
       | 'enemy_die',
   ) => void;
+  warriorParryCounterDmg?: number;
+  warriorParryBleed?: boolean;
+  onSquadCleared?: (x: number, footY: number, tier: EquipTier, squadId: string) => void;
   onCombatEvent: (
     kind:
       | 'enemy_slain'
@@ -361,6 +364,12 @@ interface DungeonEnemyEntity {
   slimeLandY: number;
   diveActive: boolean;
   hyperArmorGlow: number;
+  poise: number;
+  maxPoise: number;
+  poiseRegenDelay: number;
+  parryVulnerableTimer: number;
+  squadId: string;
+  lootTier: EquipTier;
 }
 
 export interface DungeonProjectile {
@@ -500,6 +509,10 @@ interface NightBorneBoss {
   clones: BossMirrorClone[];
   adapt: BossAdaptState;
   moveBagIndex: number;
+  poise: number;
+  maxPoise: number;
+  poiseRegenDelay: number;
+  parryVulnerableTimer: number;
 }
 
 function rectsOverlap(a: HitRect, b: HitRect): boolean {
@@ -624,6 +637,10 @@ export class DungeonEnemySystem {
         surpriseCooldown: 3.5,
       },
       moveBagIndex: 0,
+      poise: 120,
+      maxPoise: 120,
+      poiseRegenDelay: 0,
+      parryVulnerableTimer: 0,
     };
   }
 
@@ -690,6 +707,12 @@ export class DungeonEnemySystem {
       slimeLandY: sp.footY,
       diveActive: false,
       hyperArmorGlow: 0,
+      poise: profile.elite ? 100 : profile.canGuard ? 65 : 0,
+      maxPoise: profile.elite ? 100 : profile.canGuard ? 65 : 0,
+      poiseRegenDelay: 0,
+      parryVulnerableTimer: 0,
+      squadId: sp.squadId,
+      lootTier: sp.lootTier,
     };
   }
 
@@ -751,6 +774,23 @@ export class DungeonEnemySystem {
     return this.boss.bindTimer > 0;
   }
 
+  public get nightbornePoise(): number {
+    return Math.round(this.boss.poise);
+  }
+
+  public get nightborneMaxPoise(): number {
+    return this.boss.maxPoise;
+  }
+
+  public getMinimapEnemies(): { x: number; y: number; elite: boolean }[] {
+    const out: { x: number; y: number; elite: boolean }[] = [];
+    for (const e of this.enemies) {
+      if (e.removed || e.state === 'death') continue;
+      out.push({ x: e.x, y: e.y, elite: e.profile.elite });
+    }
+    return out;
+  }
+
   public update(dt: number, cb: EnemyUpdateCallbacks): void {
     if (!cb.dragonDefeated) return;
 
@@ -797,6 +837,14 @@ export class DungeonEnemySystem {
     if (e.guardCooldown > 0) e.guardCooldown = Math.max(0, e.guardCooldown - dt);
     if (e.tacticalTimer > 0) e.tacticalTimer = Math.max(0, e.tacticalTimer - dt);
     if (e.hyperArmorGlow > 0) e.hyperArmorGlow = Math.max(0, e.hyperArmorGlow - dt);
+    if (e.parryVulnerableTimer > 0) e.parryVulnerableTimer = Math.max(0, e.parryVulnerableTimer - dt);
+    if (e.maxPoise > 0) {
+      if (e.poiseRegenDelay > 0) {
+        e.poiseRegenDelay = Math.max(0, e.poiseRegenDelay - dt);
+      } else if (e.stunTimer <= 0 && e.poise < e.maxPoise) {
+        e.poise = Math.min(e.maxPoise, e.poise + 18 * dt);
+      }
+    }
     if (e.rapidHitDecay > 0) {
       e.rapidHitDecay -= dt;
       if (e.rapidHitDecay <= 0) e.rapidHits = 0;
@@ -1261,13 +1309,26 @@ export class DungeonEnemySystem {
       parryable: true,
     });
     if (parried) {
-      e.stunTimer = 1.3;
+      const counterDmg = cb.warriorParryCounterDmg ?? 28;
+      const isSpiked = !!cb.warriorParryBleed;
+      e.stunTimer = isSpiked ? 1.65 : 1.5;
+      e.parryVulnerableTimer = 2.1;
       e.guardTimer = 0;
-      e.hitFlashTimer = 0.16;
-      e.vx = -e.facing * 145 * (1 - p.knockResist * 0.5);
-      e.hp = Math.max(0, e.hp - 28);
-      cb.onFloatingText(e.x, e.y - p.bodyH - 10, 'PARRIED! -28', '#75f5ff', 1.15);
-      cb.onBurst(e.x, e.y - p.bodyH * 0.5, '#75f5ff', 14, 130);
+      if (e.maxPoise > 0) {
+        e.poise = Math.max(0, e.poise - 55);
+        e.poiseRegenDelay = 2.6;
+      }
+      e.hitFlashTimer = 0.18;
+      e.vx = -e.facing * 155 * (1 - p.knockResist * 0.5);
+      e.hp = Math.max(0, e.hp - counterDmg);
+      cb.onFloatingText(
+        e.x,
+        e.y - p.bodyH - 12,
+        isSpiked ? `SPIKE PARRY! -${counterDmg}` : `PARRY! -${counterDmg}`,
+        isSpiked ? '#fb7185' : '#fde047',
+        isSpiked ? 2.2 : 2.1,
+      );
+      cb.onBurst(e.x, e.y - p.bodyH * 0.5, isSpiked ? '#fb7185' : '#fde047', isSpiked ? 22 : 16, 155);
       if (e.hp <= 0) this.killEnemy(e, cb);
     }
   }
@@ -1596,6 +1657,12 @@ export class DungeonEnemySystem {
       if (b.afterimages[i].alpha <= 0) b.afterimages.splice(i, 1);
     }
     if (b.hitFlashTimer > 0) b.hitFlashTimer = Math.max(0, b.hitFlashTimer - dt);
+    if (b.parryVulnerableTimer > 0) b.parryVulnerableTimer = Math.max(0, b.parryVulnerableTimer - dt);
+    if (b.poiseRegenDelay > 0) {
+      b.poiseRegenDelay = Math.max(0, b.poiseRegenDelay - dt);
+    } else if (b.stunTimer <= 0 && b.poise < b.maxPoise) {
+      b.poise = Math.min(b.maxPoise, b.poise + 14 * dt);
+    }
     if (b.blackoutTimer > 0) b.blackoutTimer = Math.max(0, b.blackoutTimer - dt);
     if (b.lightningFlashTimer > 0) b.lightningFlashTimer = Math.max(0, b.lightningFlashTimer - dt);
     if (b.moveLabelTimer > 0) {
@@ -2558,12 +2625,15 @@ export class DungeonEnemySystem {
     });
     if (parried) {
       b.adapt.parryCount++;
-      b.stunTimer = 1.25;
+      b.stunTimer = 1.45;
+      b.parryVulnerableTimer = 2.1;
+      b.poise = Math.max(0, b.poise - 48);
+      b.poiseRegenDelay = 2.8;
       b.hitFlashTimer = 0.18;
       b.vx = -b.facing * 120;
       b.hp = Math.max(1, b.hp - 48);
-      cb.onFloatingText(b.x, b.y - 98, 'PARRY BREAK! -48', '#e879f9', 1.25);
-      cb.onBurst(b.x, b.y - 44, '#e879f9', 22, 165);
+      cb.onFloatingText(b.x, b.y - 98, 'PARRY! -48', '#fde047', 2.3);
+      cb.onBurst(b.x, b.y - 44, '#fde047', 24, 175);
     }
   }
 
@@ -2765,7 +2835,32 @@ export class DungeonEnemySystem {
       }
     }
 
-    const dmg = Math.max(1, Math.round(rawDmg));
+    // Guaranteed Critical Counter if enemy was just parried!
+    const isParryRiposte = e.parryVulnerableTimer > 0;
+    const effectiveCrit = isCrit || isParryRiposte;
+    if (isParryRiposte) {
+      e.parryVulnerableTimer = 0;
+    }
+
+    // Poise / Guard meter chip & shatter (Heavy weapons visibly shatter poise!)
+    if (e.maxPoise > 0 && e.stunTimer <= 0) {
+      const poiseDmg = weightClass === 'heavy' ? 44 : weightClass === 'balanced' ? 20 : 11;
+      e.poise = Math.max(0, e.poise - (effectiveCrit ? poiseDmg * 1.35 : poiseDmg));
+      e.poiseRegenDelay = 2.4;
+      if (e.poise <= 0) {
+        e.poise = e.maxPoise;
+        e.guardTimer = 0;
+        e.stunTimer = 1.35;
+        e.parryVulnerableTimer = 1.5;
+        cb.onSound('poise_break');
+        cb.onShake(5.4, 0.18);
+        cb.onHitStop(0.055);
+        cb.onFloatingText(e.x, e.y - e.profile.bodyH - 18, 'POISE BREAK!', '#f59e0b', 2.2);
+        cb.onBurst(e.x, e.y - e.profile.bodyH * 0.5, '#fbbf24', 18, 150);
+      }
+    }
+
+    const dmg = Math.max(1, Math.round(rawDmg * (isParryRiposte ? 1.55 : 1.0)));
     e.hp = Math.max(0, e.hp - dmg);
     e.hitFlashTimer = 0.12;
     e.vx = knockDir * (weightClass === 'heavy' ? 195 : 135) * (1 - e.profile.knockResist);
@@ -2777,11 +2872,11 @@ export class DungeonEnemySystem {
     cb.onFloatingText(
       e.x + (Math.random() - 0.5) * 10,
       e.y - e.profile.bodyH - 6,
-      isCrit ? `${dmg}!` : `${dmg}`,
-      isCrit ? '#fde047' : '#ffffff',
-      isCrit ? 1.2 : 1.0,
+      isParryRiposte ? `CRIT ${dmg}!` : effectiveCrit ? `${dmg}!` : `${dmg}`,
+      effectiveCrit ? '#fde047' : '#ffffff',
+      effectiveCrit ? 2.3 : 1.7,
     );
-    cb.onBurst(e.x, e.y - e.profile.bodyH * 0.5, isCrit ? '#fde047' : '#f87171', isCrit ? 11 : 6, 95);
+    cb.onBurst(e.x, e.y - e.profile.bodyH * 0.5, effectiveCrit ? '#fde047' : '#f87171', effectiveCrit ? 13 : 6, 105);
     cb.onSound('hit');
 
     if (e.hp <= 0) {
@@ -2848,6 +2943,13 @@ export class DungeonEnemySystem {
       e.countedSlain = true;
       this.enemiesSlain++;
       cb.onCombatEvent('enemy_slain', this.enemiesSlain, e.profile.label);
+      // Organic Dead Cells Loot Drop when an entire enemy squad is cleared!
+      const squadHasSurvivors = this.enemies.some(
+        (other) => other.squadId === e.squadId && !other.countedSlain && other.state !== 'death',
+      );
+      if (!squadHasSurvivors && cb.onSquadCleared) {
+        cb.onSquadCleared(e.x, e.profile.flying ? e.baseY : e.y, e.lootTier, e.squadId);
+      }
     }
     cb.onBurst(e.x, e.y - e.profile.bodyH * 0.5, e.profile.elite ? '#fbbf24' : '#ef4444', 14, 115);
     cb.onShake(e.profile.elite ? 4.5 : 2.2, 0.12);
@@ -2861,7 +2963,31 @@ export class DungeonEnemySystem {
     cb: EnemyUpdateCallbacks,
   ): void {
     const b = this.boss;
-    const dmg = Math.max(1, Math.round(rawDmg * (b.stunTimer > 0 ? 1.28 : 1.0)));
+    const isParryRiposte = b.parryVulnerableTimer > 0;
+    const effectiveCrit = isCrit || isParryRiposte;
+    if (isParryRiposte) b.parryVulnerableTimer = 0;
+
+    // NightBorne Poise meter — heavy weapons visibly chip & break NightBorne's stance!
+    if (b.stunTimer <= 0 && b.mode !== 'dying') {
+      const poiseDmg = weightClass === 'heavy' ? 32 : weightClass === 'balanced' ? 15 : 8;
+      b.poise = Math.max(0, b.poise - (effectiveCrit ? poiseDmg * 1.35 : poiseDmg));
+      b.poiseRegenDelay = 2.6;
+      if (b.poise <= 0) {
+        b.poise = b.maxPoise;
+        b.stunTimer = 1.45;
+        b.parryVulnerableTimer = 1.6;
+        cb.onSound('poise_break');
+        cb.onShake(6.2, 0.22);
+        cb.onHitStop(0.06);
+        cb.onFloatingText(b.x, b.y - 104, 'STANCE BROKEN!', '#fbbf24', 2.4);
+        cb.onBurst(b.x, b.y - 48, '#fbbf24', 22, 165);
+      }
+    }
+
+    const dmg = Math.max(
+      1,
+      Math.round(rawDmg * (isParryRiposte ? 1.55 : b.stunTimer > 0 ? 1.28 : 1.0)),
+    );
     b.hp = Math.max(0, b.hp - dmg);
     b.hitFlashTimer = 0.11;
 
@@ -2872,13 +2998,13 @@ export class DungeonEnemySystem {
     cb.onFloatingText(
       b.x + (Math.random() - 0.5) * 18,
       b.y - 88,
-      isCrit ? `${dmg}!` : `${dmg}`,
-      isCrit ? '#f5d0fe' : '#e9d5ff',
-      isCrit ? 1.3 : 1.05,
+      isParryRiposte ? `CRIT ${dmg}!` : effectiveCrit ? `${dmg}!` : `${dmg}`,
+      effectiveCrit ? '#fde047' : '#ffffff',
+      effectiveCrit ? 2.4 : 1.8,
     );
-    cb.onBurst(b.x, b.y - 44, '#c084fc', isCrit || weightClass === 'heavy' ? 14 : 7, 115);
+    cb.onBurst(b.x, b.y - 44, effectiveCrit ? '#fde047' : '#c084fc', effectiveCrit || weightClass === 'heavy' ? 16 : 8, 120);
     cb.onSound('hit');
-    if (isCrit || weightClass === 'heavy') cb.onHitStop(weightClass === 'heavy' ? 0.045 : 0.032);
+    if (effectiveCrit || weightClass === 'heavy') cb.onHitStop(weightClass === 'heavy' ? 0.048 : 0.036);
 
     // Trigger Undertaker Sit-Up Resurrection instead of dying the first time!
     if (b.hp <= 0 && !b.sitUpUsed) {
@@ -2979,17 +3105,26 @@ export class DungeonEnemySystem {
         this.drawStunIndicator(ctx, e.x, e.y - e.profile.bodyH - 12, elapsed);
       }
 
-      if (e.state !== 'death' && e.hp < e.maxHp) {
-        const bw = e.profile.elite ? 34 : 26;
+      if (e.state !== 'death' && (e.hp < e.maxHp || (e.maxPoise > 0 && e.poise < e.maxPoise))) {
+        const bw = e.profile.elite ? 36 : 26;
         const bx = Math.round(e.x - bw * 0.5);
-        const by = Math.round((e.profile.flying ? e.y - 20 : e.y - e.profile.bodyH) - 8);
+        const by = Math.round((e.profile.flying ? e.y - 20 : e.y - e.profile.bodyH) - 10);
+        const hasPoiseBar = e.maxPoise > 0;
         ctx.fillStyle = '#070a10';
-        ctx.fillRect(bx - 1, by - 1, bw + 2, 5);
+        ctx.fillRect(bx - 1, by - 1, bw + 2, hasPoiseBar ? 8 : 5);
         ctx.fillStyle = '#291016';
         ctx.fillRect(bx, by, bw, 3);
         const fill = Math.max(1, Math.round((e.hp / e.maxHp) * bw));
         ctx.fillStyle = e.profile.elite ? '#f59e0b' : '#ef4444';
         ctx.fillRect(bx, by, fill, 3);
+        // Thin Amber Poise / Guard Meter directly beneath Elite & Guarding Enemy HP bar
+        if (hasPoiseBar) {
+          ctx.fillStyle = '#1c150c';
+          ctx.fillRect(bx, by + 4, bw, 2);
+          const pFill = Math.max(0, Math.round((e.poise / e.maxPoise) * bw));
+          ctx.fillStyle = e.stunTimer > 0 ? '#fde047' : '#f59e0b';
+          ctx.fillRect(bx, by + 4, pFill, 2);
+        }
       }
     }
 
@@ -3090,12 +3225,28 @@ export class DungeonEnemySystem {
 
     if (!hiddenMidBlink && b.mode !== 'dying') {
       const pulse = 0.72 + Math.sin(elapsed * (b.overdrive ? 13 : b.phase2 ? 9 : 4.5)) * 0.28;
-      ctx.fillStyle = b.overdrive
-        ? `rgba(244, 63, 94, ${0.24 * pulse})`
-        : b.phase2
-          ? `rgba(192, 132, 252, ${0.22 * pulse})`
-          : `rgba(139, 92, 246, ${0.14 * pulse})`;
-      ctx.fillRect(Math.round(b.x - 36), Math.round(b.y - 86), 72, 86);
+      // Smooth radial royal purple / crimson aura (zero square halo box!)
+      const auraX = Math.round(b.x);
+      const auraY = Math.round(b.y - 44);
+      const auraR = b.overdrive ? 66 : b.phase2 ? 60 : 52;
+      const grad = ctx.createRadialGradient(auraX, auraY, 4, auraX, auraY, auraR);
+      if (b.overdrive) {
+        grad.addColorStop(0, `rgba(244, 63, 94, ${(0.34 * pulse).toFixed(3)})`);
+        grad.addColorStop(0.55, `rgba(190, 24, 93, ${(0.14 * pulse).toFixed(3)})`);
+        grad.addColorStop(1, 'rgba(190, 24, 93, 0)');
+      } else if (b.phase2) {
+        grad.addColorStop(0, `rgba(216, 180, 254, ${(0.3 * pulse).toFixed(3)})`);
+        grad.addColorStop(0.55, `rgba(168, 85, 247, ${(0.14 * pulse).toFixed(3)})`);
+        grad.addColorStop(1, 'rgba(168, 85, 247, 0)');
+      } else {
+        grad.addColorStop(0, `rgba(168, 85, 247, ${(0.24 * pulse).toFixed(3)})`);
+        grad.addColorStop(0.55, `rgba(126, 34, 206, ${(0.1 * pulse).toFixed(3)})`);
+        grad.addColorStop(1, 'rgba(126, 34, 206, 0)');
+      }
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(auraX, auraY, auraR, 0, Math.PI * 2);
+      ctx.fill();
 
       ctx.fillStyle = 'rgba(12, 4, 24, 0.7)';
       ctx.fillRect(Math.round(b.x - 28), Math.round(SANCTUM_FLOOR_Y - 3), 56, 5);
@@ -3298,27 +3449,34 @@ export class DungeonEnemySystem {
     x: number,
     y: number,
     elapsed: number,
-    purple: boolean,
+    _purple: boolean,
     unblockable: boolean,
   ): void {
-    const pulse = Math.floor(elapsed * 20) % 2 === 0;
+    // Dead Cells / Sekiro color-coded telegraphs:
+    // BRIGHT YELLOW '!' = Parryable Attack | FLASHING CRIMSON-RED '!' = Unblockable / Grab (Dodge Roll!)
+    const pulse = Math.floor(elapsed * 22) % 2 === 0;
     const ix = Math.round(x);
     const iy = Math.round(y);
-    ctx.fillStyle = '#07040d';
-    ctx.fillRect(ix - 4, iy - 14, 8, 15);
+    // Crisp dark backing outline + subtle outer flash border for unblockables
+    if (unblockable) {
+      ctx.fillStyle = pulse ? '#991b1b' : '#450a0a';
+      ctx.fillRect(ix - 5, iy - 16, 10, 18);
+    } else {
+      ctx.fillStyle = '#07040d';
+      ctx.fillRect(ix - 4, iy - 15, 8, 16);
+    }
     ctx.fillStyle = unblockable
       ? pulse
-        ? '#f43f5e'
-        : '#f5d0fe'
-      : purple
-        ? pulse
-          ? '#f5d0fe'
-          : '#c084fc'
-        : pulse
-          ? '#fef08a'
-          : '#f97316';
-    ctx.fillRect(ix - 2, iy - 12, 4, 8);
+        ? '#ef4444'
+        : '#fecaca'
+      : pulse
+        ? '#fef08a'
+        : '#facc15';
+    ctx.fillRect(ix - 2, iy - 13, 4, 9);
     ctx.fillRect(ix - 2, iy - 2, 4, 2);
+    // Crisp white specular pixel core for instant readability
+    ctx.fillStyle = unblockable ? (pulse ? '#ffe4e6' : '#ef4444') : '#ffffff';
+    ctx.fillRect(ix - 1, iy - 12, 2, 5);
   }
 
   private drawStunIndicator(ctx: CanvasRenderingContext2D, x: number, y: number, elapsed: number): void {

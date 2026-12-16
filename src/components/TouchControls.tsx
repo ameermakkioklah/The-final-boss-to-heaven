@@ -186,28 +186,39 @@ export function TouchControls({
     resetJoystick();
   };
 
-  const hasPickupReady = Boolean(
-    hud.activeDropWeapon ||
-      hud.activeSkillDrop ||
+  const slot2Item = hud.slots[1];
+  const slot2IsWeapon = slot2Item?.kind === 'weapon';
+  const slot2Cooldown = hud.slotCooldowns[1];
+
+  const hasInteractReady = Boolean(
+    hud.nearChest ||
+      hud.nearbyLoot ||
+      hud.nearAscentGate ||
       hud.nearReturnToZone1Gate ||
       hud.nearHealShrine ||
       hud.nearOverlookShrine,
   );
-  const pickupTimerText = hud.nearReturnToZone1Gate
+  const interactLabel = hud.nearAscentGate
     ? lang === 'ar'
-      ? 'التنين'
-      : 'Zone 1'
-    : hud.nearHealShrine || hud.nearOverlookShrine
+      ? 'صعود'
+      : 'Ascend'
+    : hud.nearReturnToZone1Gate
       ? lang === 'ar'
-        ? 'مزار'
-        : 'Rest'
-      : hud.activeBuff
-        ? `${hud.activeBuffTimer.toFixed(0)}s`
-        : hud.activeDropWeapon
-          ? labels.pickup
-          : hud.activeSkillDrop
-            ? labels.pickup
-            : `${Math.min(hud.nextDropIn, hud.nextSkillIn)}s`;
+        ? 'السراديب'
+        : 'Zone 1'
+      : hud.nearChest
+        ? lang === 'ar'
+          ? 'صندوق'
+          : 'Chest'
+        : hud.nearbyLoot
+          ? lang === 'ar'
+            ? 'مقارنة'
+            : 'Loot'
+          : hud.nearHealShrine || hud.nearOverlookShrine
+            ? lang === 'ar'
+              ? 'مزار'
+              : 'Rest'
+            : labels.pickup;
 
   return (
     <div
@@ -283,41 +294,53 @@ export function TouchControls({
 
       {/* Right Thumb Zone: Evenly Distributed 3x2 Translucent Combat Pad */}
       <div className="pointer-events-auto grid grid-cols-3 gap-2 sm:gap-2.5 md:gap-3 items-center justify-items-center">
-        {/* Top Row: Pickup/Orb · Parry · Heal */}
+        {/* Top Row: Interact (Chest/Loot/Gate) · Slot 2 (Shield or Weapon 2) · Heal */}
         <button
           type="button"
-          aria-label={labels.pickup}
+          aria-label={interactLabel}
           onPointerDown={(e) => {
             e.stopPropagation();
             if (!disabled) onInteract();
           }}
           className={`w-[50px] h-[50px] sm:w-[58px] sm:h-[58px] md:w-[64px] md:h-[64px] rounded-full border-2 backdrop-blur-[2px] flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-transform duration-100 cursor-pointer touch-none ${
-            hasPickupReady
-              ? 'border-cyan-300/80 bg-cyan-900/50 text-cyan-100 shadow-[0_0_12px_rgba(34,211,238,0.28)]'
-              : hud.activeBuff
-                ? 'border-amber-300/70 bg-amber-900/40 text-amber-100'
-                : 'border-white/25 bg-[#120e1e]/30 text-white/85'
+            hasInteractReady
+              ? 'border-amber-300/85 bg-amber-900/50 text-amber-100 shadow-[0_0_12px_rgba(251,191,36,0.32)]'
+              : 'border-white/25 bg-[#120e1e]/30 text-white/85'
           }`}
         >
           <Package className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0" />
           <span className="text-[9px] sm:text-[10px] font-bold leading-none whitespace-nowrap">
-            {pickupTimerText}
+            {interactLabel}
           </span>
         </button>
 
         <button
           type="button"
-          aria-label={labels.parry}
-          disabled={hud.parryCooldown > 0}
+          aria-label={slot2IsWeapon ? (lang === 'ar' ? 'سلاح 2' : 'Slot 2') : labels.parry}
+          disabled={slot2Cooldown > 0 || !slot2Item}
           onPointerDown={(e) => {
             e.stopPropagation();
             if (!disabled) onParry();
           }}
-          className="w-[50px] h-[50px] sm:w-[58px] sm:h-[58px] md:w-[64px] md:h-[64px] rounded-full border-2 border-amber-300/60 bg-[#4a3515]/38 active:bg-amber-500/45 disabled:opacity-40 backdrop-blur-[2px] text-amber-100 flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-transform duration-100 cursor-pointer touch-none"
+          className={`w-[50px] h-[50px] sm:w-[58px] sm:h-[58px] md:w-[64px] md:h-[64px] rounded-full border-2 disabled:opacity-40 backdrop-blur-[2px] flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-transform duration-100 cursor-pointer touch-none ${
+            slot2IsWeapon
+              ? 'border-orange-300/70 bg-[#5e2214]/45 text-orange-100'
+              : 'border-amber-300/60 bg-[#4a3515]/38 active:bg-amber-500/45 text-amber-100'
+          }`}
         >
-          <Shield className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0" />
+          {slot2IsWeapon ? (
+            <Sword className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0" />
+          ) : (
+            <Shield className="w-4 h-4 sm:w-[18px] sm:h-[18px] shrink-0" />
+          )}
           <span className="text-[9px] sm:text-[10px] font-bold leading-none whitespace-nowrap">
-            {hud.parryCooldown > 0 ? `${hud.parryCooldown.toFixed(1)}s` : labels.parry}
+            {slot2Cooldown > 0
+              ? `${slot2Cooldown.toFixed(1)}s`
+              : slot2IsWeapon
+                ? lang === 'ar'
+                  ? 'سلاح 2'
+                  : 'Slot 2'
+                : labels.parry}
           </span>
         </button>
 

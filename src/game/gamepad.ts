@@ -12,6 +12,7 @@ export interface ConnectedControllerInfo {
 
 export interface GamepadActionHandlers {
   isBlocked: () => boolean;
+  isMenuOverlayOpen?: () => boolean;
   getGameState: () => 'TITLE' | 'PLAYING' | 'PAUSED' | 'GAME_OVER';
   isCutsceneActive: () => boolean;
   onMoveLeft: (held: boolean) => void;
@@ -29,12 +30,19 @@ export interface GamepadActionHandlers {
   onStartOrConfirm: () => void;
   onRestartBattle: () => void;
   onReturnToTitle: () => void;
+  onMenuUp?: () => void;
+  onMenuDown?: () => void;
+  onMenuLeft?: () => void;
+  onMenuRight?: () => void;
+  onMenuConfirm?: () => void;
+  onMenuBack?: () => void;
   onConnectionChange: (info: ConnectedControllerInfo | null) => void;
 }
 
 interface NormalizedPadState {
   left: boolean;
   right: boolean;
+  up: boolean;
   down: boolean;
   jump: boolean;
   attack: boolean;
@@ -49,6 +57,7 @@ interface NormalizedPadState {
 const EMPTY_PAD_STATE: NormalizedPadState = {
   left: false,
   right: false,
+  up: false,
   down: false,
   jump: false,
   attack: false,
@@ -188,6 +197,7 @@ function normalizeGamepadState(gamepad: Gamepad, info: ConnectedControllerInfo):
     return {
       left: lx < -0.26 || dpadLeft,
       right: lx > 0.26 || dpadRight,
+      up: ly < -0.55 || dpadUp,
       down: ly > 0.58 || dpadDown,
       jump: south,
       attack: west || r1,
@@ -220,6 +230,7 @@ function normalizeGamepadState(gamepad: Gamepad, info: ConnectedControllerInfo):
   return {
     left: lx < -0.26 || dpadLeft,
     right: lx > 0.26 || dpadRight,
+    up: ly < -0.55 || dpadUp,
     down: ly > 0.58 || dpadDown,
     jump: south,
     attack: west || r1,
@@ -236,6 +247,7 @@ function hasAnyGamepadActivity(pad: NormalizedPadState): boolean {
   return (
     pad.left ||
     pad.right ||
+    pad.up ||
     pad.down ||
     pad.jump ||
     pad.attack ||
@@ -260,6 +272,8 @@ export class GamepadManager {
   private heldSentDown = false;
   private heldSentJump = false;
   private lastRumbleAt = 0;
+  private lastMenuNavDir: 'up' | 'down' | 'left' | 'right' | null = null;
+  private nextMenuNavAt = 0;
 
   private readonly onConnected = (e: GamepadEvent) => {
     const info = detectControllerInfo(e.gamepad);
@@ -473,12 +487,68 @@ export class GamepadManager {
     const justSelect = curr.select && !prev.select;
 
     const state = this.handlers.getGameState();
+    const overlayOpen = this.handlers.isMenuOverlayOpen?.() ?? false;
 
-    if (state === 'TITLE' || state === 'GAME_OVER') {
+    const handleMenuDirectionalNav = () => {
+      const now = performance.now();
+      const dir: 'up' | 'down' | 'left' | 'right' | null = curr.up
+        ? 'up'
+        : curr.down
+          ? 'down'
+          : curr.left
+            ? 'left'
+            : curr.right
+              ? 'right'
+              : null;
+      if (!dir) {
+        this.lastMenuNavDir = null;
+        this.nextMenuNavAt = 0;
+        return;
+      }
+      const isFreshDir = dir !== this.lastMenuNavDir;
+      if (isFreshDir || now >= this.nextMenuNavAt) {
+        this.lastMenuNavDir = dir;
+        this.nextMenuNavAt = now + (isFreshDir ? 260 : 145);
+        if (dir === 'up') this.handlers.onMenuUp?.();
+        else if (dir === 'down') this.handlers.onMenuDown?.();
+        else if (dir === 'left') this.handlers.onMenuLeft?.();
+        else if (dir === 'right') this.handlers.onMenuRight?.();
+      }
+    };
+
+    if (overlayOpen) {
+      this.releaseMovementHolds();
+      handleMenuDirectionalNav();
+      if (justJump || justStart) {
+        this.handlers.onMenuConfirm?.();
+      } else if (justDash) {
+        this.handlers.onMenuBack?.();
+      }
+      this.prevState = curr;
+      return;
+    }
+
+    if (state === 'TITLE') {
+      this.releaseMovementHolds();
+      handleMenuDirectionalNav();
+      if (justJump || justStart) {
+        if (this.handlers.onMenuConfirm) {
+          this.handlers.onMenuConfirm();
+        } else {
+          this.handlers.onStartOrConfirm();
+        }
+      } else if (justDash) {
+        this.handlers.onMenuBack?.();
+      }
+      this.prevState = curr;
+      return;
+    }
+
+    if (state === 'GAME_OVER') {
       this.releaseMovementHolds();
       if (justJump || justStart) {
         this.handlers.onStartOrConfirm();
-      } else if (state === 'GAME_OVER' && justDash) {
+      } else if (justDash) {
         this.handlers.onReturnToTitle();
       }
       this.prevState = curr;
@@ -487,16 +557,26 @@ export class GamepadManager {
 
     if (state === 'PAUSED') {
       this.releaseMovementHolds();
-      if (justStart || justDash || justJump) {
-        this.handlers.onTogglePause();
-      } else if (justAttack) {
-        this.handlers.onRestartBattle();
-      } else if (justInteract) {
-        this.handlers.onReturnToTitle();
+      handleMenuDirectionalNav();
+      if (justJump) {
+        if (this.handlers.onMenuConfirm) {
+          this.handlers.onMenuConfirm();
+        } else {
+          this.handlers.onTogglePause();
+        }
+      } else if (justStart || justDash) {
+        if (this.handlers.onMenuBack) {
+          this.handlers.onMenuBack();
+        } else {
+          this.handlers.onTogglePause();
+        }
       }
       this.prevState = curr;
       return;
     }
+
+    this.lastMenuNavDir = null;
+    this.nextMenuNavAt = 0;
 
     if (state !== 'PLAYING') {
       this.releaseMovementHolds();

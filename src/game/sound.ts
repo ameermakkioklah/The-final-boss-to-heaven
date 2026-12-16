@@ -1,4 +1,4 @@
-import type { SuperSkillType, WeaponType } from './types';
+import type { WeaponType } from './types';
 
 export type DragonHitSource =
   | 'melee'
@@ -20,12 +20,14 @@ export interface DragonHitLayerOptions {
 
 class RealisticBattleAudioEngine {
   private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
   private muted = false;
+  private volume = 0.85;
   private noiseBuffer: AudioBuffer | null = null;
   private distCurve: Float32Array<ArrayBuffer> | null = null;
 
   private ensureContext(): AudioContext | null {
-    if (this.muted) return null;
+    if (this.muted || this.volume <= 0.005) return null;
     if (typeof window === 'undefined') return null;
     try {
       if (!this.ctx) {
@@ -34,6 +36,9 @@ class RealisticBattleAudioEngine {
           (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
         if (AudioCtx) {
           this.ctx = new AudioCtx();
+          this.masterGain = this.ctx.createGain();
+          this.masterGain.gain.value = this.muted ? 0 : this.volume;
+          this.masterGain.connect(this.ctx.destination);
         }
       }
       if (this.ctx && this.ctx.state === 'suspended') {
@@ -43,6 +48,15 @@ class RealisticBattleAudioEngine {
     } catch {
       return null;
     }
+  }
+
+  private getOutput(ctx: AudioContext): AudioNode {
+    if (!this.masterGain) {
+      this.masterGain = ctx.createGain();
+      this.masterGain.gain.value = this.muted ? 0 : this.volume;
+      this.masterGain.connect(ctx.destination);
+    }
+    return this.masterGain;
   }
 
   private getNoiseBuffer(ctx: AudioContext): AudioBuffer {
@@ -83,30 +97,135 @@ class RealisticBattleAudioEngine {
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
+    if (this.ctx && this.masterGain) {
+      try {
+        this.masterGain.gain.setTargetAtTime(
+          muted ? 0 : this.volume,
+          this.ctx.currentTime,
+          0.02,
+        );
+      } catch {
+        // Ignore
+      }
+    }
   }
 
   public isMuted(): boolean {
     return this.muted;
   }
 
+  public setVolume(vol: number): void {
+    this.volume = Math.max(0, Math.min(1, vol));
+    if (this.ctx && this.masterGain) {
+      try {
+        this.masterGain.gain.setTargetAtTime(
+          this.muted ? 0 : this.volume,
+          this.ctx.currentTime,
+          0.02,
+        );
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  public getVolume(): number {
+    return this.volume;
+  }
+
   public playUiTick(): void {
+    this.playMenuMove();
+  }
+
+  /** Subtle iron-and-wood dark-fantasy cursor hover / navigation tick */
+  public playMenuMove(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
+    const out = this.getOutput(ctx);
+
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(540, now);
-    osc.frequency.exponentialRampToValueAtTime(820, now + 0.035);
-    gain.gain.setValueAtTime(0.05, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.exponentialRampToValueAtTime(520, now + 0.026);
+    gain.gain.setValueAtTime(0.055, now);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.042);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
     osc.start(now);
-    osc.stop(now + 0.05);
+    osc.stop(now + 0.048);
+
+    const shimmer = ctx.createOscillator();
+    const sGain = ctx.createGain();
+    shimmer.type = 'sine';
+    shimmer.frequency.setValueAtTime(1180, now);
+    shimmer.frequency.exponentialRampToValueAtTime(860, now + 0.022);
+    sGain.gain.setValueAtTime(0.018, now);
+    sGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.026);
+    shimmer.connect(sGain);
+    sGain.connect(out);
+    shimmer.start(now);
+    shimmer.stop(now + 0.03);
   }
 
-  // Distinct authentic weapon swing audio
+  /** Crisp forged-steel resonant confirm chime */
+  public playMenuConfirm(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutput(ctx);
+
+    const thump = ctx.createOscillator();
+    const tGain = ctx.createGain();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(165, now);
+    thump.frequency.exponentialRampToValueAtTime(72, now + 0.11);
+    tGain.gain.setValueAtTime(0.11, now);
+    tGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.13);
+    thump.connect(tGain);
+    tGain.connect(out);
+    thump.start(now);
+    thump.stop(now + 0.14);
+
+    const notes = [440, 659.25, 880];
+    notes.forEach((hz, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = idx === 0 ? 'triangle' : 'sine';
+      const start = now + idx * 0.022;
+      osc.frequency.setValueAtTime(hz, start);
+      g.gain.setValueAtTime(0.0008, start);
+      g.gain.linearRampToValueAtTime(idx === 2 ? 0.045 : 0.055, start + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0008, start + 0.24 - idx * 0.03);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(start);
+      osc.stop(start + 0.26);
+    });
+  }
+
+  /** Soft low stone/leather dismiss sound */
+  public playMenuBack(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const out = this.getOutput(ctx);
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(320, now);
+    osc.frequency.exponentialRampToValueAtTime(135, now + 0.09);
+    gain.gain.setValueAtTime(0.075, now);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.105);
+    osc.connect(gain);
+    gain.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.11);
+  }
+
+  // Distinct, visceral multi-layered weapon swing whoosh & steel synthesis
   public playComboSlash(
     comboStep: number,
     isCrit = false,
@@ -117,6 +236,7 @@ class RealisticBattleAudioEngine {
     if (!ctx) return;
     const now = ctx.currentTime;
     const jitter = 0.94 + Math.random() * 0.12;
+    const stepBoost = comboStep === 3 ? 1.15 : 1.0;
     const noiseBuf = this.getNoiseBuffer(ctx);
 
     const playAirWhoosh = (
@@ -138,63 +258,91 @@ class RealisticBattleAudioEngine {
       filter.frequency.exponentialRampToValueAtTime(Math.max(40, fEnd * jitter), t0 + dur);
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0.001, t0);
-      gain.gain.linearRampToValueAtTime(vol, t0 + dur * 0.2);
+      gain.gain.linearRampToValueAtTime(Math.min(0.32, vol * stepBoost), t0 + dur * 0.18);
       gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
       src.connect(filter);
       filter.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getOutput(ctx));
       src.start(t0, Math.random() * 0.5, dur + 0.02);
     };
 
-    const playSteelRing = (baseFreq: number, dur: number, vol: number) => {
+    const playSteelRing = (
+      baseFreq: number,
+      dur: number,
+      vol: number,
+      offset = 0,
+      type: OscillatorType = 'sine'
+    ) => {
+      const t0 = now + offset;
       [1, 1.54, 2.38].forEach((ratio, i) => {
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(baseFreq * ratio * jitter, now);
-        osc.frequency.exponentialRampToValueAtTime(baseFreq * ratio * 0.88, now + dur);
-        g.gain.setValueAtTime(vol / (i + 1), now);
-        g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        osc.type = i === 0 ? type : 'sine';
+        osc.frequency.setValueAtTime(baseFreq * ratio * jitter, t0);
+        osc.frequency.exponentialRampToValueAtTime(baseFreq * ratio * 0.86, t0 + dur);
+        g.gain.setValueAtTime(0.001, t0);
+        g.gain.linearRampToValueAtTime(vol / (i + 1), t0 + 0.008);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
         osc.connect(g);
-        g.connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + dur + 0.01);
+        g.connect(this.getOutput(ctx));
+        osc.start(t0);
+        osc.stop(t0 + dur + 0.015);
       });
     };
 
+    const playSubHeave = (fStart: number, fEnd: number, dur: number, vol: number) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(fStart * jitter, now);
+      osc.frequency.exponentialRampToValueAtTime(fEnd, now + dur);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(vol, now + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      osc.connect(g);
+      g.connect(this.getOutput(ctx));
+      osc.start(now);
+      osc.stop(now + dur + 0.02);
+    };
+
     if (weapon === 'daggers') {
-      // Ultra-crisp high-pitched twin razor-flick whoosh
-      playAirWhoosh(0, 'highpass', 2600, 4600, 1.9, 0.13, 0.055);
-      playAirWhoosh(0.032, 'highpass', 3000, 5200, 2.2, 0.12, 0.055);
-      playSteelRing(2480, 0.075, 0.038);
+      // Ultra-fast high-pitched twin razor "shing-shing!" double slice
+      playAirWhoosh(0, 'highpass', 2850, 5400, 2.1, 0.145, 0.052);
+      playSteelRing(2650, 0.068, 0.044, 0);
+      playAirWhoosh(0.036, 'highpass', 3250, 5900, 2.3, 0.14, 0.055);
+      playSteelRing(3120, 0.072, 0.04, 0.036);
     } else if (weapon === 'katana') {
-      // Razor-sharp singing high-steel draw-cut + slicing air whistle
-      playAirWhoosh(0, 'bandpass', 3100, 1300, 3.8, 0.145, 0.095);
-      playSteelRing(1840, 0.15, 0.058);
+      // Crisp steel "schwing!" draw-cut + whistling high-velocity air slice
+      playAirWhoosh(0, 'bandpass', 3500, 1380, 4.2, 0.165, 0.1);
+      playAirWhoosh(0.012, 'highpass', 2700, 4200, 1.5, 0.095, 0.075);
+      playSteelRing(1980, 0.175, 0.068, 0, 'triangle');
     } else if (weapon === 'spear') {
-      // Crisp piercing lance snap + whistling thrust
-      playAirWhoosh(0, 'bandpass', 1650, 3200, 3.4, 0.15, 0.09);
-      playAirWhoosh(0.02, 'highpass', 2400, 3600, 1.6, 0.08, 0.06);
-      playSteelRing(1420, 0.08, 0.028);
+      // Fast rushing wind-lance "fwoosh!" thrust + razor spearhead zip
+      playAirWhoosh(0, 'bandpass', 1420, 3650, 3.8, 0.185, 0.095);
+      playAirWhoosh(0.018, 'highpass', 2600, 4300, 1.8, 0.11, 0.075);
+      playSteelRing(1620, 0.09, 0.036, 0.01);
     } else if (weapon === 'axe') {
-      // Deep heavy cleaving roar + low metallic wind-cut + bass heave
-      playAirWhoosh(0, 'bandpass', 460, 145, 1.35, 0.23, 0.21);
-      playAirWhoosh(0.03, 'lowpass', 340, 110, 0.9, 0.16, 0.19);
-      playSteelRing(620, 0.17, 0.052);
+      // Deep heavy air-rending "VWHOOOM!" cleave swing + sub-bass heave
+      playAirWhoosh(0, 'bandpass', 510, 125, 1.45, 0.27, 0.23);
+      playAirWhoosh(0.025, 'lowpass', 340, 88, 0.95, 0.21, 0.22);
+      playSubHeave(118, 46, 0.22, 0.14);
+      playSteelRing(520, 0.19, 0.058, 0.015, 'triangle');
     } else if (weapon === 'mace') {
-      // Heavy iron crushing momentum whoosh + dense metallic bell weight
-      playAirWhoosh(0, 'lowpass', 390, 95, 1.05, 0.24, 0.22);
-      playAirWhoosh(0.025, 'bandpass', 290, 120, 1.4, 0.16, 0.2);
-      playSteelRing(420, 0.21, 0.055);
+      // Heavy whistling momentum swing + dense iron bell mass
+      playAirWhoosh(0, 'lowpass', 410, 82, 1.1, 0.27, 0.24);
+      playAirWhoosh(0.02, 'bandpass', 540, 175, 2.2, 0.18, 0.21);
+      playSubHeave(96, 42, 0.24, 0.16);
+      playSteelRing(340, 0.22, 0.06, 0.01, 'triangle');
     } else {
-      // Broadsword wide balanced steel cleave
-      const f = comboStep === 3 ? 960 : 1280;
-      playAirWhoosh(0, 'bandpass', f, 360, 1.9, 0.16, 0.135);
-      playSteelRing(1080, 0.13, 0.044);
+      // Broadsword: weighty knightly steel "whoosh!" + clear blade edge ring
+      const f = comboStep === 3 ? 980 : 1280;
+      playAirWhoosh(0, 'bandpass', f, 310, 1.95, 0.19, 0.145);
+      playAirWhoosh(0.015, 'lowpass', 620, 220, 0.9, 0.11, 0.12);
+      playSteelRing(1060, 0.14, 0.052, 0, 'triangle');
     }
 
     if (isCrit) {
-      playSteelRing(1960, 0.16, 0.05);
+      playSteelRing(2140, 0.18, 0.056, 0.01);
     }
 
     if (buffedElement === 'blade') {
@@ -204,36 +352,20 @@ class RealisticBattleAudioEngine {
     }
   }
 
-  // Distinct authentic weapon hit impact sounds
+  // Visceral, crunchy, multi-layered weapon hit impact sounds (sub-bass + crunch + metallic ring)
   public playWeaponHit(weapon: WeaponType, isCrit = false): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const jitter = 0.92 + Math.random() * 0.16;
+    const jitter = 0.93 + Math.random() * 0.14;
     const noiseBuf = this.getNoiseBuffer(ctx);
-    const critMult = isCrit ? 1.25 : 1.0;
-
-    // Sub-weight impact thud
-    const thud = ctx.createOscillator();
-    const thudGain = ctx.createGain();
-    const isHeavy = weapon === 'axe' || weapon === 'mace';
-    thud.type = weapon === 'mace' ? 'triangle' : 'sine';
-    const startFreq =
-      weapon === 'mace' ? 125 : weapon === 'axe' ? 160 : weapon === 'daggers' ? 245 : 195;
-    const dur = weapon === 'mace' ? 0.22 : weapon === 'axe' ? 0.19 : 0.12;
-    thud.frequency.setValueAtTime(startFreq * jitter, now);
-    thud.frequency.exponentialRampToValueAtTime(34, now + dur);
-    thudGain.gain.setValueAtTime(Math.min(0.28, (isHeavy ? 0.21 : 0.14) * critMult), now);
-    thudGain.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.01);
-    thud.connect(thudGain);
-    thudGain.connect(ctx.destination);
-    thud.start(now);
-    thud.stop(now + dur + 0.02);
+    const critMult = isCrit ? 1.28 : 1.0;
 
     const makeTransient = (
       offset: number,
       type: BiquadFilterType,
       freq: number,
+      freqEnd: number,
       q: number,
       vol: number,
       tDur: number
@@ -245,66 +377,86 @@ class RealisticBattleAudioEngine {
       flt.type = type;
       flt.Q.value = q;
       flt.frequency.setValueAtTime(freq * jitter, t0);
+      flt.frequency.exponentialRampToValueAtTime(Math.max(45, freqEnd * jitter), t0 + tDur);
       const g = ctx.createGain();
-      g.gain.setValueAtTime(Math.min(0.26, vol * critMult), t0);
+      g.gain.setValueAtTime(Math.min(0.32, vol * critMult), t0);
       g.gain.exponentialRampToValueAtTime(0.001, t0 + tDur);
       src.connect(flt);
       flt.connect(g);
-      g.connect(ctx.destination);
+      g.connect(this.getOutput(ctx));
       src.start(t0, Math.random() * 0.4, tDur + 0.02);
     };
 
-    if (weapon === 'broadsword' || weapon === 'katana') {
-      // Sharp steel slice + metallic armor ring
-      makeTransient(0, 'highpass', weapon === 'katana' ? 2450 : 1550, 1.1, 0.17, 0.085);
-      const ring = ctx.createOscillator();
-      const rGain = ctx.createGain();
-      ring.type = 'sine';
-      ring.frequency.setValueAtTime((weapon === 'katana' ? 2280 : 1360) * jitter, now);
-      ring.frequency.exponentialRampToValueAtTime(weapon === 'katana' ? 1120 : 820, now + 0.16);
-      rGain.gain.setValueAtTime(0.062 * critMult, now);
-      rGain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
-      ring.connect(rGain);
-      rGain.connect(ctx.destination);
-      ring.start(now);
-      ring.stop(now + 0.18);
-    } else if (weapon === 'daggers') {
-      // Rapid high-pitched razor twin slices
-      makeTransient(0, 'highpass', 2650, 1.4, 0.145, 0.055);
-      makeTransient(0.032, 'highpass', 3100, 1.6, 0.125, 0.055);
+    const makeTone = (
+      offset: number,
+      type: OscillatorType,
+      fStart: number,
+      fEnd: number,
+      vol: number,
+      dur: number
+    ) => {
+      const t0 = now + offset;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(fStart * jitter, t0);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(24, fEnd), t0 + dur);
+      g.gain.setValueAtTime(Math.min(0.34, vol * critMult), t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+      osc.connect(g);
+      g.connect(this.getOutput(ctx));
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.015);
+    };
+
+    if (weapon === 'daggers') {
+      // Sharp double piercing razor sting!
+      makeTone(0, 'sine', 240, 82, 0.14, 0.075);
+      makeTransient(0, 'highpass', 2800, 1600, 1.4, 0.18, 0.052);
+      makeTone(0, 'triangle', 2950, 1420, 0.075, 0.068);
+      makeTransient(0.03, 'highpass', 3300, 1900, 1.6, 0.16, 0.055);
+      makeTone(0.03, 'sine', 3320, 1780, 0.06, 0.065);
+    } else if (weapon === 'katana') {
+      // Razor-clean slicing cut + cold singing steel ring!
+      makeTone(0, 'sine', 195, 58, 0.17, 0.11);
+      makeTransient(0, 'highpass', 2550, 1100, 1.3, 0.21, 0.085);
+      makeTransient(0.008, 'bandpass', 1750, 820, 2.2, 0.14, 0.075);
+      makeTone(0, 'sine', 2420, 1280, 0.078, 0.17);
+      makeTone(0.006, 'sine', 3680, 2150, 0.045, 0.14);
+    } else if (weapon === 'broadsword') {
+      // Solid knightly resonant metallic cleave!
+      makeTone(0, 'sine', 175, 48, 0.21, 0.14);
+      makeTransient(0, 'bandpass', 1520, 540, 1.5, 0.22, 0.1);
+      makeTransient(0.01, 'lowpass', 780, 240, 0.9, 0.16, 0.11);
+      makeTone(0, 'triangle', 1240, 740, 0.082, 0.16);
+      makeTone(0.005, 'sine', 1860, 1180, 0.048, 0.13);
     } else if (weapon === 'spear') {
-      // Crisp piercing thrust puncture through armor
-      makeTransient(0, 'bandpass', 1420, 3.6, 0.2, 0.075);
-      makeTransient(0.012, 'highpass', 2700, 1.2, 0.11, 0.055);
+      // Punchy armor-piercing lance thrust impact!
+      makeTone(0, 'sine', 215, 62, 0.2, 0.11);
+      makeTransient(0, 'bandpass', 1480, 760, 4.0, 0.25, 0.075);
+      makeTransient(0.01, 'highpass', 2950, 1650, 1.4, 0.16, 0.06);
+      makeTone(0, 'triangle', 1780, 920, 0.075, 0.1);
     } else if (weapon === 'axe') {
-      // Visceral heavy cleaving crunch + deep armor split
-      makeTransient(0, 'bandpass', 640, 1.0, 0.24, 0.14);
-      makeTransient(0.018, 'lowpass', 460, 0.8, 0.2, 0.17);
-      const cleave = ctx.createOscillator();
-      const cGain = ctx.createGain();
-      cleave.type = 'sawtooth';
-      cleave.frequency.setValueAtTime(145 * jitter, now);
-      cleave.frequency.exponentialRampToValueAtTime(42, now + 0.21);
-      cGain.gain.setValueAtTime(0.11 * critMult, now);
-      cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-      cleave.connect(cGain);
-      cGain.connect(ctx.destination);
-      cleave.start(now);
-      cleave.stop(now + 0.23);
-    } else if (weapon === 'mace') {
-      // Deep bone-crushing iron smash + sub-bass shock reverberation
-      makeTransient(0, 'lowpass', 520, 0.7, 0.26, 0.18);
-      const iron = ctx.createOscillator();
-      const iGain = ctx.createGain();
-      iron.type = 'triangle';
-      iron.frequency.setValueAtTime(320 * jitter, now);
-      iron.frequency.exponentialRampToValueAtTime(145, now + 0.24);
-      iGain.gain.setValueAtTime(0.135 * critMult, now);
-      iGain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
-      iron.connect(iGain);
-      iGain.connect(ctx.destination);
-      iron.start(now);
-      iron.stop(now + 0.26);
+      // Brutal meaty cleave crunch + deep 60-90Hz sub-bass thud!
+      makeTone(0, 'sine', 88, 34, 0.3, 0.24);
+      makeTone(0, 'sawtooth', 158, 42, 0.135, 0.21);
+      makeTransient(0, 'bandpass', 640, 210, 1.15, 0.27, 0.15);
+      makeTransient(0.016, 'lowpass', 460, 140, 0.85, 0.24, 0.19);
+      makeTransient(0, 'highpass', 2100, 950, 1.2, 0.12, 0.065);
+      makeTone(0.01, 'triangle', 680, 290, 0.075, 0.14);
+    } else {
+      // Heavy Mace: bone-crushing iron CRUNCH/BONK + deep 60-90Hz sub-bass slam!
+      makeTone(0, 'sine', 78, 28, 0.32, 0.28);
+      makeTone(0, 'triangle', 345, 162, 0.175, 0.25); // Heavy iron BONK resonance
+      makeTone(0.004, 'sine', 525, 290, 0.095, 0.21); // Metallic flange bell overtone
+      makeTransient(0, 'lowpass', 580, 135, 0.75, 0.29, 0.2);
+      makeTransient(0.012, 'bandpass', 1850, 620, 1.8, 0.17, 0.085); // Bone/stone shatter crack
+    }
+
+    if (isCrit) {
+      // Crisp electric crit finish glint
+      makeTone(0.006, 'sine', 2640, 1980, 0.07, 0.16);
+      makeTone(0.014, 'triangle', 3520, 2480, 0.045, 0.13);
     }
   }
 
@@ -312,23 +464,62 @@ class RealisticBattleAudioEngine {
     this.playWeaponHit(heavy ? 'mace' : 'broadsword', heavy);
   }
 
+  // Electrifying resonant metallic "SHING-GONG!" perfect parry shock chime
   public playParryClang(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const freqs = [1140, 1740, 2560, 3420];
-    freqs.forEach((f, idx) => {
+    const noiseBuf = this.getNoiseBuffer(ctx);
+
+    // Layer 1: Razor high-steel spark SHING transient
+    const spark = ctx.createBufferSource();
+    spark.buffer = noiseBuf;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(3200, now);
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.22, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    spark.connect(hp);
+    hp.connect(sg);
+    sg.connect(this.getOutput(ctx));
+    spark.start(now, Math.random() * 0.3, 0.11);
+
+    // Layer 2: Deep parry shockwave punch
+    const punch = ctx.createOscillator();
+    const pg = ctx.createGain();
+    punch.type = 'sine';
+    punch.frequency.setValueAtTime(135, now);
+    punch.frequency.exponentialRampToValueAtTime(42, now + 0.18);
+    pg.gain.setValueAtTime(0.24, now);
+    pg.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+    punch.connect(pg);
+    pg.connect(this.getOutput(ctx));
+    punch.start(now);
+    punch.stop(now + 0.2);
+
+    // Layer 3: Electrifying resonant metallic GONG-CHIME chord
+    const partials: Array<[number, number, number, OscillatorType]> = [
+      [587.33, 0.13, 0.44, 'triangle'],
+      [880.0, 0.11, 0.39, 'sine'],
+      [1318.5, 0.105, 0.35, 'triangle'],
+      [1975.5, 0.085, 0.3, 'sine'],
+      [2793.8, 0.06, 0.24, 'sine'],
+      [3951.1, 0.04, 0.18, 'sine'],
+    ];
+    partials.forEach(([f, vol, dur, type]) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = idx === 0 ? 'triangle' : 'sine';
+      osc.type = type;
       osc.frequency.setValueAtTime(f, now);
-      osc.frequency.exponentialRampToValueAtTime(f * 0.93, now + 0.26);
-      gain.gain.setValueAtTime(0.09 / (idx + 1), now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.96, now + dur);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(vol, now + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getOutput(ctx));
       osc.start(now);
-      osc.stop(now + 0.29);
+      osc.stop(now + dur + 0.02);
     });
   }
 
@@ -354,7 +545,7 @@ class RealisticBattleAudioEngine {
     scaleGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
     scaleSrc.connect(scaleBp);
     scaleBp.connect(scaleGain);
-    scaleGain.connect(ctx.destination);
+    scaleGain.connect(this.getOutput(ctx));
     scaleSrc.start(now, Math.random() * 0.4, 0.09);
 
     const crackSrc = ctx.createBufferSource();
@@ -367,7 +558,7 @@ class RealisticBattleAudioEngine {
     crackGain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
     crackSrc.connect(crackHp);
     crackHp.connect(crackGain);
-    crackGain.connect(ctx.destination);
+    crackGain.connect(this.getOutput(ctx));
     crackSrc.start(now, Math.random() * 0.35, 0.055);
 
     // Non-melee projectiles get their own focused body punch
@@ -380,7 +571,7 @@ class RealisticBattleAudioEngine {
       punchGain.gain.setValueAtTime(0.16, now);
       punchGain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
       punch.connect(punchGain);
-      punchGain.connect(ctx.destination);
+      punchGain.connect(this.getOutput(ctx));
       punch.start(now);
       punch.stop(now + 0.14);
     }
@@ -398,7 +589,7 @@ class RealisticBattleAudioEngine {
       cleaveGain.gain.exponentialRampToValueAtTime(0.001, now + 0.115);
       cleaveSrc.connect(cleaveBp);
       cleaveBp.connect(cleaveGain);
-      cleaveGain.connect(ctx.destination);
+      cleaveGain.connect(this.getOutput(ctx));
       cleaveSrc.start(now, 0.12, 0.125);
     } else if (source === 'reflect') {
       [1960, 2780].forEach((f, idx) => {
@@ -410,7 +601,7 @@ class RealisticBattleAudioEngine {
         sGain.gain.setValueAtTime(0.075 / (idx + 1), now);
         sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
         shard.connect(sGain);
-        sGain.connect(ctx.destination);
+        sGain.connect(this.getOutput(ctx));
         shard.start(now);
         shard.stop(now + 0.15);
       });
@@ -426,7 +617,7 @@ class RealisticBattleAudioEngine {
       subGain.gain.setValueAtTime(0.19, now);
       subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
       sub.connect(subGain);
-      subGain.connect(ctx.destination);
+      subGain.connect(this.getOutput(ctx));
       sub.start(now);
       sub.stop(now + 0.19);
 
@@ -439,7 +630,7 @@ class RealisticBattleAudioEngine {
         rGain.gain.setValueAtTime(idx === 0 ? 0.065 : 0.04, now);
         rGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
         ring.connect(rGain);
-        rGain.connect(ctx.destination);
+        rGain.connect(this.getOutput(ctx));
         ring.start(now);
         ring.stop(now + 0.17);
       });
@@ -455,7 +646,7 @@ class RealisticBattleAudioEngine {
       finGain.gain.setValueAtTime(0.14, now);
       finGain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
       fin.connect(finGain);
-      finGain.connect(ctx.destination);
+      finGain.connect(this.getOutput(ctx));
       fin.start(now);
       fin.stop(now + 0.18);
     }
@@ -474,7 +665,7 @@ class RealisticBattleAudioEngine {
       searGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
       searSrc.connect(searBp);
       searBp.connect(searGain);
-      searGain.connect(ctx.destination);
+      searGain.connect(this.getOutput(ctx));
       searSrc.start(now, 0.25, 0.15);
     }
 
@@ -488,7 +679,7 @@ class RealisticBattleAudioEngine {
       stunGain.gain.setValueAtTime(0.085, now);
       stunGain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
       stunOsc.connect(stunGain);
-      stunGain.connect(ctx.destination);
+      stunGain.connect(this.getOutput(ctx));
       stunOsc.start(now);
       stunOsc.stop(now + 0.18);
     }
@@ -506,7 +697,7 @@ class RealisticBattleAudioEngine {
     gain.gain.setValueAtTime(0.065, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getOutput(ctx));
     osc.start(now);
     osc.stop(now + 0.08);
 
@@ -519,7 +710,7 @@ class RealisticBattleAudioEngine {
         aGain.gain.setValueAtTime(0.045 / (idx + 1), now);
         aGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
         aura.connect(aGain);
-        aGain.connect(ctx.destination);
+        aGain.connect(this.getOutput(ctx));
         aura.start(now);
         aura.stop(now + 0.15);
       });
@@ -540,7 +731,7 @@ class RealisticBattleAudioEngine {
     bGain.gain.setValueAtTime(0.24, now);
     bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
     boom.connect(bGain);
-    bGain.connect(ctx.destination);
+    bGain.connect(this.getOutput(ctx));
     boom.start(now);
     boom.stop(now + 0.35);
 
@@ -553,7 +744,7 @@ class RealisticBattleAudioEngine {
       cGain.gain.setValueAtTime(0.075 / (idx + 1), now);
       cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
       chime.connect(cGain);
-      cGain.connect(ctx.destination);
+      cGain.connect(this.getOutput(ctx));
       chime.start(now);
       chime.stop(now + 0.3);
     });
@@ -570,7 +761,7 @@ class RealisticBattleAudioEngine {
     nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
     src.connect(bp);
     bp.connect(nGain);
-    nGain.connect(ctx.destination);
+    nGain.connect(this.getOutput(ctx));
     src.start(now, 0.08, 0.28);
   }
 
@@ -588,7 +779,7 @@ class RealisticBattleAudioEngine {
     gain.gain.setValueAtTime(meteor ? 0.27 : 0.22, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + (meteor ? 0.4 : 0.27));
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getOutput(ctx));
     osc.start(now);
     osc.stop(now + (meteor ? 0.42 : 0.28));
 
@@ -603,7 +794,7 @@ class RealisticBattleAudioEngine {
     nGain.gain.exponentialRampToValueAtTime(0.001, now + (meteor ? 0.4 : 0.2));
     src.connect(lp);
     lp.connect(nGain);
-    nGain.connect(ctx.destination);
+    nGain.connect(this.getOutput(ctx));
     src.start(now, 0, meteor ? 0.42 : 0.22);
 
     if (meteor) {
@@ -617,7 +808,7 @@ class RealisticBattleAudioEngine {
       eGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
       emberSrc.connect(hp);
       hp.connect(eGain);
-      eGain.connect(ctx.destination);
+      eGain.connect(this.getOutput(ctx));
       emberSrc.start(now, 0.2, 0.32);
     }
   }
@@ -636,7 +827,7 @@ class RealisticBattleAudioEngine {
       gain.gain.setValueAtTime(0.085, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.16);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getOutput(ctx));
       osc.start(start);
       osc.stop(start + 0.17);
     });
@@ -655,7 +846,7 @@ class RealisticBattleAudioEngine {
       gain.gain.setValueAtTime(0.06, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.14);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getOutput(ctx));
       osc.start(start);
       osc.stop(start + 0.15);
     });
@@ -674,7 +865,7 @@ class RealisticBattleAudioEngine {
       gain.gain.setValueAtTime(0.075, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.12);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getOutput(ctx));
       osc.start(start);
       osc.stop(start + 0.13);
     });
@@ -693,13 +884,13 @@ class RealisticBattleAudioEngine {
       gain.gain.setValueAtTime(0.095, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.22);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getOutput(ctx));
       osc.start(start);
       osc.stop(start + 0.24);
     });
   }
 
-  public playSuperSkillActivate(skill: SuperSkillType): void {
+  public playSuperSkillActivate(skill: string): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -717,7 +908,7 @@ class RealisticBattleAudioEngine {
         g.gain.setValueAtTime(0.08, t0);
         g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.18);
         osc.connect(g);
-        g.connect(ctx.destination);
+        g.connect(this.getOutput(ctx));
         osc.start(t0);
         osc.stop(t0 + 0.2);
       });
@@ -735,7 +926,7 @@ class RealisticBattleAudioEngine {
       zGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
       zap.connect(zBp);
       zBp.connect(zGain);
-      zGain.connect(ctx.destination);
+      zGain.connect(this.getOutput(ctx));
       zap.start(now);
       zap.stop(now + 0.25);
 
@@ -749,7 +940,7 @@ class RealisticBattleAudioEngine {
       cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
       crackle.connect(hp);
       hp.connect(cGain);
-      cGain.connect(ctx.destination);
+      cGain.connect(this.getOutput(ctx));
       crackle.start(now, 0.1, 0.24);
     } else if (skill === 'meteor_slam') {
       // Magma shockwave detonation + fiery ignition chord
@@ -762,7 +953,7 @@ class RealisticBattleAudioEngine {
         g.gain.setValueAtTime(0.085, t0);
         g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.22);
         osc.connect(g);
-        g.connect(ctx.destination);
+        g.connect(this.getOutput(ctx));
         osc.start(t0);
         osc.stop(t0 + 0.24);
       });
@@ -775,7 +966,7 @@ class RealisticBattleAudioEngine {
       sGain.gain.setValueAtTime(0.24, now);
       sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
       sub.connect(sGain);
-      sGain.connect(ctx.destination);
+      sGain.connect(this.getOutput(ctx));
       sub.start(now);
       sub.stop(now + 0.38);
 
@@ -792,7 +983,7 @@ class RealisticBattleAudioEngine {
       bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
       blast.connect(bp);
       bp.connect(bGain);
-      bGain.connect(ctx.destination);
+      bGain.connect(this.getOutput(ctx));
       blast.start(now, 0.05, 0.4);
     } else if (skill === 'parry_nova') {
       // Golden radiant aegis barrier activation
@@ -805,7 +996,7 @@ class RealisticBattleAudioEngine {
         g.gain.setValueAtTime(0.09, t0);
         g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.32);
         osc.connect(g);
-        g.connect(ctx.destination);
+        g.connect(this.getOutput(ctx));
         osc.start(t0);
         osc.stop(t0 + 0.34);
       });
@@ -818,7 +1009,7 @@ class RealisticBattleAudioEngine {
       hGain.gain.setValueAtTime(0.11, now);
       hGain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
       hum.connect(hGain);
-      hGain.connect(ctx.destination);
+      hGain.connect(this.getOutput(ctx));
       hum.start(now);
       hum.stop(now + 0.34);
     } else {
@@ -833,7 +1024,7 @@ class RealisticBattleAudioEngine {
         g.gain.setValueAtTime(0.07, t0);
         g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.18);
         osc.connect(g);
-        g.connect(ctx.destination);
+        g.connect(this.getOutput(ctx));
         osc.start(t0);
         osc.stop(t0 + 0.19);
       });
@@ -850,7 +1041,7 @@ class RealisticBattleAudioEngine {
       sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
       swirl.connect(bp);
       bp.connect(sGain);
-      sGain.connect(ctx.destination);
+      sGain.connect(this.getOutput(ctx));
       swirl.start(now, 0.15, 0.28);
     }
   }
@@ -874,7 +1065,7 @@ class RealisticBattleAudioEngine {
     nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
     src.connect(bp);
     bp.connect(nGain);
-    nGain.connect(ctx.destination);
+    nGain.connect(this.getOutput(ctx));
     src.start(now, Math.random() * 0.3, 0.15);
 
     const osc = ctx.createOscillator();
@@ -885,7 +1076,7 @@ class RealisticBattleAudioEngine {
     oGain.gain.setValueAtTime(0.048 * volScale, now);
     oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
     osc.connect(oGain);
-    oGain.connect(ctx.destination);
+    oGain.connect(this.getOutput(ctx));
     osc.start(now);
     osc.stop(now + 0.13);
   }
@@ -909,7 +1100,7 @@ class RealisticBattleAudioEngine {
     arcGain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
     arc.connect(arcBp);
     arcBp.connect(arcGain);
-    arcGain.connect(ctx.destination);
+    arcGain.connect(this.getOutput(ctx));
     arc.start(now);
     arc.stop(now + 0.2);
 
@@ -921,7 +1112,7 @@ class RealisticBattleAudioEngine {
     sGain.gain.setValueAtTime(0.21, now);
     sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
     sub.connect(sGain);
-    sGain.connect(ctx.destination);
+    sGain.connect(this.getOutput(ctx));
     sub.start(now);
     sub.stop(now + 0.27);
 
@@ -935,7 +1126,7 @@ class RealisticBattleAudioEngine {
     nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
     snap.connect(hp);
     hp.connect(nGain);
-    nGain.connect(ctx.destination);
+    nGain.connect(this.getOutput(ctx));
     snap.start(now, 0.05, 0.2);
   }
 
@@ -955,7 +1146,7 @@ class RealisticBattleAudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getOutput(ctx));
     src.start(now, 0, 0.36);
 
     const boom = ctx.createOscillator();
@@ -966,7 +1157,7 @@ class RealisticBattleAudioEngine {
     bGain.gain.setValueAtTime(0.18, now);
     bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
     boom.connect(bGain);
-    bGain.connect(ctx.destination);
+    bGain.connect(this.getOutput(ctx));
     boom.start(now);
     boom.stop(now + 0.31);
   }
@@ -1014,7 +1205,7 @@ class RealisticBattleAudioEngine {
     sub.connect(shaper);
     shaper.connect(formant);
     formant.connect(mainGain);
-    mainGain.connect(ctx.destination);
+    mainGain.connect(this.getOutput(ctx));
 
     cord.start(now);
     sub.start(now);
@@ -1060,7 +1251,7 @@ class RealisticBattleAudioEngine {
     osc.connect(shaper);
     shaper.connect(bp);
     bp.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getOutput(ctx));
 
     osc.start(now);
     lfo.start(now);
@@ -1085,7 +1276,7 @@ class RealisticBattleAudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
     osc.connect(lp);
     lp.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getOutput(ctx));
     osc.start(now);
     osc.stop(now + 0.7);
   }
@@ -1110,7 +1301,7 @@ class RealisticBattleAudioEngine {
     rumbleGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
     rumbleSrc.connect(rumbleLp);
     rumbleLp.connect(rumbleGain);
-    rumbleGain.connect(ctx.destination);
+    rumbleGain.connect(this.getOutput(ctx));
     rumbleSrc.start(now, 0.1, dur + 0.05);
 
     // Layer 2: Pressurized inferno mid-whoosh
@@ -1129,7 +1320,7 @@ class RealisticBattleAudioEngine {
     flameGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
     flameSrc.connect(flameFilter);
     flameFilter.connect(flameGain);
-    flameGain.connect(ctx.destination);
+    flameGain.connect(this.getOutput(ctx));
     flameSrc.start(now, Math.random() * 0.25, dur + 0.05);
 
     // Layer 3: Intense ember crackle & hiss
@@ -1144,7 +1335,7 @@ class RealisticBattleAudioEngine {
     sizzleGain.gain.exponentialRampToValueAtTime(0.001, now + dur * 0.94);
     sizzleSrc.connect(sizzleFilter);
     sizzleFilter.connect(sizzleGain);
-    sizzleGain.connect(ctx.destination);
+    sizzleGain.connect(this.getOutput(ctx));
     sizzleSrc.start(now, 0.35, dur + 0.04);
 
     // Layer 4: Throat growl under the flame blast
@@ -1192,7 +1383,7 @@ class RealisticBattleAudioEngine {
     }
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getOutput(ctx));
     osc.start(now);
     osc.stop(now + 0.25);
   }
@@ -1216,7 +1407,7 @@ class RealisticBattleAudioEngine {
 
     noise.connect(filter);
     filter.connect(nGain);
-    nGain.connect(ctx.destination);
+    nGain.connect(this.getOutput(ctx));
     noise.start(now, 0.1, 0.28);
   }
 
@@ -1271,7 +1462,7 @@ class RealisticBattleAudioEngine {
     screech.connect(shaper);
     shaper.connect(lp);
     lp.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getOutput(ctx));
 
     // Volcanic inferno air detonation
     const nSrc = ctx.createBufferSource();
@@ -1284,7 +1475,7 @@ class RealisticBattleAudioEngine {
     nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
     nSrc.connect(nFilter);
     nFilter.connect(nGain);
-    nGain.connect(ctx.destination);
+    nGain.connect(this.getOutput(ctx));
 
     sub.start(now);
     roar.start(now);
@@ -1312,7 +1503,7 @@ class RealisticBattleAudioEngine {
     sGain.gain.setValueAtTime(0.28, now);
     sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
     sub.connect(sGain);
-    sGain.connect(ctx.destination);
+    sGain.connect(this.getOutput(ctx));
     sub.start(now);
     sub.stop(now + 0.4);
 
@@ -1326,7 +1517,7 @@ class RealisticBattleAudioEngine {
     nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
     src.connect(lp);
     lp.connect(nGain);
-    nGain.connect(ctx.destination);
+    nGain.connect(this.getOutput(ctx));
     src.start(now, 0, 0.34);
   }
 
@@ -1346,7 +1537,7 @@ class RealisticBattleAudioEngine {
     boomGain.gain.setValueAtTime(0.32, now);
     boomGain.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
     boom.connect(boomGain);
-    boomGain.connect(ctx.destination);
+    boomGain.connect(this.getOutput(ctx));
     boom.start(now);
     boom.stop(now + 0.6);
 
@@ -1361,7 +1552,7 @@ class RealisticBattleAudioEngine {
     bGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
     blastSrc.connect(bp);
     bp.connect(bGain);
-    bGain.connect(ctx.destination);
+    bGain.connect(this.getOutput(ctx));
     blastSrc.start(now, 0.05, dur + 0.05);
 
     const crackleSrc = ctx.createBufferSource();
@@ -1374,7 +1565,7 @@ class RealisticBattleAudioEngine {
     cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
     crackleSrc.connect(hp);
     hp.connect(cGain);
-    cGain.connect(ctx.destination);
+    cGain.connect(this.getOutput(ctx));
     crackleSrc.start(now, 0.2, 0.7);
   }
 
@@ -1390,7 +1581,7 @@ class RealisticBattleAudioEngine {
     gain.gain.setValueAtTime(0.05, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getOutput(ctx));
     osc.start(now);
     osc.stop(now + 0.06);
   }
@@ -1413,7 +1604,7 @@ class RealisticBattleAudioEngine {
       gain.gain.linearRampToValueAtTime(0.09, start + 0.06);
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.68);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getOutput(ctx));
       osc.start(start);
       osc.stop(start + 0.7);
     });
@@ -1430,7 +1621,7 @@ class RealisticBattleAudioEngine {
     nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.85);
     src.connect(bp);
     bp.connect(nGain);
-    nGain.connect(ctx.destination);
+    nGain.connect(this.getOutput(ctx));
     src.start(now, 0.1, 0.9);
   }
 
@@ -1476,7 +1667,7 @@ class RealisticBattleAudioEngine {
     screech.connect(shaper);
     shaper.connect(lp);
     lp.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getOutput(ctx));
 
     const nSrc = ctx.createBufferSource();
     nSrc.buffer = noiseBuf;
@@ -1488,7 +1679,7 @@ class RealisticBattleAudioEngine {
     nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
     nSrc.connect(nFilter);
     nFilter.connect(nGain);
-    nGain.connect(ctx.destination);
+    nGain.connect(this.getOutput(ctx));
 
     sub.start(now);
     roar.start(now);
@@ -1516,7 +1707,7 @@ class RealisticBattleAudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
     src.connect(bp);
     bp.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getOutput(ctx));
     src.start(now, 0.15, 0.46);
   }
 
@@ -1532,7 +1723,7 @@ class RealisticBattleAudioEngine {
     gain.gain.setValueAtTime(0.2, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getOutput(ctx));
     osc.start(now);
     osc.stop(now + 0.26);
   }
@@ -1565,7 +1756,7 @@ class RealisticBattleAudioEngine {
 
       osc.connect(lp);
       lp.connect(g);
-      g.connect(ctx.destination);
+      g.connect(this.getOutput(ctx));
       osc.start(now);
       osc.stop(now + dur + 0.03);
     });
@@ -1586,7 +1777,7 @@ class RealisticBattleAudioEngine {
     nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
     src.connect(bp);
     bp.connect(nGain);
-    nGain.connect(ctx.destination);
+    nGain.connect(this.getOutput(ctx));
     src.start(now, 0, dur + 0.05);
     src.stop(now + dur + 0.05);
   }
@@ -1610,9 +1801,9 @@ class RealisticBattleAudioEngine {
     reverbLp.type = 'lowpass';
     reverbLp.frequency.value = 1280;
 
-    dryBus.connect(ctx.destination);
+    dryBus.connect(this.getOutput(ctx));
     wetBus.connect(reverbLp);
-    reverbLp.connect(ctx.destination);
+    reverbLp.connect(this.getOutput(ctx));
 
     [0.038, 0.071, 0.118].forEach((delaySec, idx) => {
       const del = ctx.createDelay(0.25);
@@ -1794,7 +1985,7 @@ class RealisticBattleAudioEngine {
     boomGain.gain.setValueAtTime(0.24, now + 0.71);
     boomGain.gain.exponentialRampToValueAtTime(0.001, now + 1.28);
     boom.connect(boomGain);
-    boomGain.connect(ctx.destination);
+    boomGain.connect(this.getOutput(ctx));
 
     voiceCore.start(now);
     voiceWarm.start(now);
@@ -1824,7 +2015,7 @@ class RealisticBattleAudioEngine {
     g.gain.setValueAtTime(0.26, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
     osc.connect(g);
-    g.connect(ctx.destination);
+    g.connect(this.getOutput(ctx));
     osc.start(now);
     osc.stop(now + 0.38);
 
@@ -1838,7 +2029,7 @@ class RealisticBattleAudioEngine {
     nG.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
     src.connect(lp);
     lp.connect(nG);
-    nG.connect(ctx.destination);
+    nG.connect(this.getOutput(ctx));
     src.start(now, 0, 0.3);
   }
 
@@ -1860,7 +2051,7 @@ class RealisticBattleAudioEngine {
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
     src.connect(bp);
     bp.connect(g);
-    g.connect(ctx.destination);
+    g.connect(this.getOutput(ctx));
     src.start(now, 0.1, 0.7);
   }
 
@@ -1878,7 +2069,7 @@ class RealisticBattleAudioEngine {
     gain.gain.setValueAtTime(0.06, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.getOutput(ctx));
     osc.start(now);
     osc.stop(now + 0.1);
   }
@@ -1902,7 +2093,7 @@ class RealisticBattleAudioEngine {
 
     noise.connect(filter);
     filter.connect(nGain);
-    nGain.connect(ctx.destination);
+    nGain.connect(this.getOutput(ctx));
     noise.start(now, 0.2, 0.11);
 
     if (lightning) {
@@ -1919,7 +2110,7 @@ class RealisticBattleAudioEngine {
       zGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
       zap.connect(bp);
       bp.connect(zGain);
-      zGain.connect(ctx.destination);
+      zGain.connect(this.getOutput(ctx));
       zap.start(now);
       zap.stop(now + 0.13);
     }
@@ -1944,7 +2135,7 @@ class RealisticBattleAudioEngine {
       gain.gain.setValueAtTime(0.09, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + d);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getOutput(ctx));
       osc.start(start);
       osc.stop(start + d + 0.02);
     });
@@ -1969,7 +2160,7 @@ class RealisticBattleAudioEngine {
       gain.gain.setValueAtTime(0.1, start);
       gain.gain.exponentialRampToValueAtTime(0.001, start + d);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(this.getOutput(ctx));
       osc.start(start);
       osc.stop(start + d + 0.02);
     });
@@ -2016,7 +2207,7 @@ class RealisticBattleAudioEngine {
       sub.connect(shaper);
       shaper.connect(bp);
       bp.connect(g);
-      g.connect(ctx.destination);
+      g.connect(this.getOutput(ctx));
 
       osc.start(t0);
       sub.start(t0);
@@ -2046,7 +2237,7 @@ class RealisticBattleAudioEngine {
       g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.12);
       osc.connect(lp);
       lp.connect(g);
-      g.connect(ctx.destination);
+      g.connect(this.getOutput(ctx));
       osc.start(t0);
       osc.stop(t0 + 0.13);
     });
@@ -2070,7 +2261,7 @@ class RealisticBattleAudioEngine {
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
     src.connect(bp);
     bp.connect(g);
-    g.connect(ctx.destination);
+    g.connect(this.getOutput(ctx));
     src.start(now, 0.15, 0.2);
   }
 
@@ -2088,7 +2279,7 @@ class RealisticBattleAudioEngine {
     g.gain.setValueAtTime(0.26, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
     osc.connect(g);
-    g.connect(ctx.destination);
+    g.connect(this.getOutput(ctx));
     osc.start(now);
     osc.stop(now + 0.42);
   }
@@ -2111,7 +2302,7 @@ class RealisticBattleAudioEngine {
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
     src.connect(lp);
     lp.connect(g);
-    g.connect(ctx.destination);
+    g.connect(this.getOutput(ctx));
     src.start(now + 0.04, 0.1, 0.38);
   }
 
@@ -2139,7 +2330,7 @@ class RealisticBattleAudioEngine {
 
     src.connect(bp);
     bp.connect(g);
-    g.connect(ctx.destination);
+    g.connect(this.getOutput(ctx));
     src.start(now, Math.random() * 0.4, isHeavy ? 0.18 : 0.085);
 
     if (isHeavy) {
@@ -2151,7 +2342,7 @@ class RealisticBattleAudioEngine {
       hg.gain.setValueAtTime(0.055, now);
       hg.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
       heft.connect(hg);
-      hg.connect(ctx.destination);
+      hg.connect(this.getOutput(ctx));
       heft.start(now);
       heft.stop(now + 0.17);
     }
@@ -2172,7 +2363,7 @@ class RealisticBattleAudioEngine {
       g.gain.setValueAtTime(0.055 / (idx + 1), now);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
       osc.connect(g);
-      g.connect(ctx.destination);
+      g.connect(this.getOutput(ctx));
       osc.start(now);
       osc.stop(now + 0.25);
     });
@@ -2191,7 +2382,7 @@ class RealisticBattleAudioEngine {
     g.gain.setValueAtTime(0.2, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
     osc.connect(g);
-    g.connect(ctx.destination);
+    g.connect(this.getOutput(ctx));
     osc.start(now);
     osc.stop(now + 0.32);
 
@@ -2203,7 +2394,7 @@ class RealisticBattleAudioEngine {
     rg.gain.setValueAtTime(0.09, now);
     rg.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
     ring.connect(rg);
-    rg.connect(ctx.destination);
+    rg.connect(this.getOutput(ctx));
     ring.start(now);
     ring.stop(now + 0.26);
   }
@@ -2235,7 +2426,7 @@ class RealisticBattleAudioEngine {
       g.gain.linearRampToValueAtTime(vol, now + 0.012);
       g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
       osc.connect(g);
-      g.connect(ctx.destination);
+      g.connect(this.getOutput(ctx));
       osc.start(now);
       osc.stop(now + dur + 0.05);
     }
@@ -2253,7 +2444,7 @@ class RealisticBattleAudioEngine {
     ng.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
     src.connect(bp);
     bp.connect(ng);
-    ng.connect(ctx.destination);
+    ng.connect(this.getOutput(ctx));
     src.start(now, 0, 0.24);
   }
 
@@ -2272,7 +2463,7 @@ class RealisticBattleAudioEngine {
     sg.gain.setValueAtTime(0.32, now);
     sg.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
     sub.connect(sg);
-    sg.connect(ctx.destination);
+    sg.connect(this.getOutput(ctx));
     sub.start(now);
     sub.stop(now + 0.47);
 
@@ -2287,7 +2478,7 @@ class RealisticBattleAudioEngine {
     ng.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
     src.connect(lp);
     lp.connect(ng);
-    ng.connect(ctx.destination);
+    ng.connect(this.getOutput(ctx));
     src.start(now, 0, 0.4);
   }
 
@@ -2306,7 +2497,7 @@ class RealisticBattleAudioEngine {
       g.gain.setValueAtTime(0.075, t);
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
       osc.connect(g);
-      g.connect(ctx.destination);
+      g.connect(this.getOutput(ctx));
       osc.start(t);
       osc.stop(t + 0.11);
     }
@@ -2331,7 +2522,7 @@ class RealisticBattleAudioEngine {
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
     osc.connect(lp);
     lp.connect(g);
-    g.connect(ctx.destination);
+    g.connect(this.getOutput(ctx));
     osc.start(now);
     osc.stop(now + 0.68);
   }
@@ -2352,10 +2543,151 @@ class RealisticBattleAudioEngine {
       g.gain.linearRampToValueAtTime(0.095, t + 0.015);
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
       osc.connect(g);
-      g.connect(ctx.destination);
+      g.connect(this.getOutput(ctx));
       osc.start(t);
       osc.stop(t + 0.45);
     });
+  }
+
+  // Gothic Loot Chest creak + latch pop + treasure sparkle arpeggio
+  public playChestOpen(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Iron latch clack
+    const clack = ctx.createOscillator();
+    const cGain = ctx.createGain();
+    clack.type = 'triangle';
+    clack.frequency.setValueAtTime(220, now);
+    clack.frequency.exponentialRampToValueAtTime(85, now + 0.08);
+    cGain.gain.setValueAtTime(0.16, now);
+    cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    clack.connect(cGain);
+    cGain.connect(this.getOutput(ctx));
+    clack.start(now);
+    clack.stop(now + 0.1);
+
+    // Bright treasure chime
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+      const t = now + 0.07 + i * 0.055;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = i === 3 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.09, t + 0.014);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+      osc.connect(g);
+      g.connect(this.getOutput(ctx));
+      osc.start(t);
+      osc.stop(t + 0.36);
+    });
+  }
+
+  // Crisp metallic loot drop clink when an enemy squad clears
+  public playLootDrop(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [698.46, 987.77, 1318.5].forEach((freq, i) => {
+      const t = now + i * 0.045;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.075, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      osc.connect(g);
+      g.connect(this.getOutput(ctx));
+      osc.start(t);
+      osc.stop(t + 0.24);
+    });
+  }
+
+  // Solid metallic equip/swap sound
+  public playEquipSwap(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.exponentialRampToValueAtTime(680, now + 0.08);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1400, now);
+    g.gain.setValueAtTime(0.09, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    osc.connect(bp);
+    bp.connect(g);
+    g.connect(this.getOutput(ctx));
+    osc.start(now);
+    osc.stop(now + 0.15);
+  }
+
+  // Solid iron shield CLANG! on block (forged plate resonance + heavy impact thud)
+  public playShieldBlock(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const noiseBuf = this.getNoiseBuffer(ctx);
+
+    // Heavy iron plate thud
+    const thud = ctx.createOscillator();
+    const tg = ctx.createGain();
+    thud.type = 'triangle';
+    thud.frequency.setValueAtTime(175, now);
+    thud.frequency.exponentialRampToValueAtTime(52, now + 0.17);
+    tg.gain.setValueAtTime(0.25, now);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+    thud.connect(tg);
+    tg.connect(this.getOutput(ctx));
+    thud.start(now);
+    thud.stop(now + 0.2);
+
+    // Metallic strike transient
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 2.4;
+    bp.frequency.setValueAtTime(1450, now);
+    bp.frequency.exponentialRampToValueAtTime(580, now + 0.085);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.18, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+    src.connect(bp);
+    bp.connect(ng);
+    ng.connect(this.getOutput(ctx));
+    src.start(now, Math.random() * 0.3, 0.11);
+
+    // Inharmonic iron CLANG partials
+    const partials: Array<[number, number, number, OscillatorType]> = [
+      [440, 0.11, 0.22, 'square'],
+      [712, 0.09, 0.2, 'triangle'],
+      [1140, 0.065, 0.18, 'sine'],
+      [1680, 0.04, 0.14, 'sine'],
+    ];
+    for (const [freq, vol, dur, type] of partials) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      const flt = ctx.createBiquadFilter();
+      flt.type = 'bandpass';
+      flt.frequency.setValueAtTime(freq * 1.15, now);
+      flt.Q.value = 1.6;
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq * (0.97 + Math.random() * 0.06), now);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.9, now + dur);
+      g.gain.setValueAtTime(vol, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      osc.connect(flt);
+      flt.connect(g);
+      g.connect(this.getOutput(ctx));
+      osc.start(now);
+      osc.stop(now + dur + 0.015);
+    }
   }
 }
 

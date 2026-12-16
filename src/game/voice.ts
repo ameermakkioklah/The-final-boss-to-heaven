@@ -27,6 +27,7 @@ interface FetchResult {
 
 export class CutsceneVoiceController {
   private muted = false;
+  private voiceEnabled = true;
   private audioCtx: AudioContext | null = null;
   private bufferCache = new Map<string, AudioBuffer>();
   private rawCache = new Map<string, ArrayBuffer>();
@@ -99,6 +100,17 @@ export class CutsceneVoiceController {
     if (muted) {
       this.stopSpeech();
     }
+  }
+
+  public setEnabled(enabled: boolean): void {
+    this.voiceEnabled = enabled;
+    if (!enabled) {
+      this.stopSpeech();
+    }
+  }
+
+  public isEnabled(): boolean {
+    return this.voiceEnabled;
   }
 
   public stopSpeech(): void {
@@ -233,7 +245,7 @@ export class CutsceneVoiceController {
   public speakDialogue(cue: DialogueCue | null, callbacks?: VoicePlaybackCallbacks): void {
     if (!cue) return;
 
-    if (this.muted) {
+    if (this.muted || !this.voiceEnabled) {
       callbacks?.onStarted?.(cue.id, cue.durationSec);
       globalThis.setTimeout(() => {
         callbacks?.onEnded?.(cue.id);

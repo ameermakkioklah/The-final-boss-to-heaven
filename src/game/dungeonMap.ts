@@ -1,11 +1,11 @@
-import type { Zone2BiomeId } from './types';
+import type { EquipTier, Zone2BiomeId } from './types';
 
 export type SolidBlockStyle =
-  | 'tunnel_rock'
-  | 'dungeon_brick'
-  | 'moss_stone'
-  | 'obsidian_brick'
-  | 'sanctum_stone'
+  | 'rock'
+  | 'brick_teal'
+  | 'brick_toxic'
+  | 'brick_obsidian'
+  | 'brick_sanctum'
   | 'pillar';
 
 export interface SolidBlock {
@@ -17,36 +17,31 @@ export interface SolidBlock {
 }
 
 export type DungeonPlatformKind =
-  | 'bridge_stone'
-  | 'bridge_plank'
-  | 'scaffold_wood'
+  | 'stone_bridge'
+  | 'wood_scaffold'
+  | 'wood_plank'
+  | 'rope_bridge'
   | 'stone_ledge'
-  | 'obsidian_ledge'
-  | 'sanctum_ledge'
-  | 'hanging_bridge';
+  | 'obsidian_bridge'
+  | 'sanctum_ledge';
 
 export interface DungeonPlatform {
   x: number;
   y: number;
   w: number;
+  h: number;
   oneWay: boolean;
   kind: DungeonPlatformKind;
-  /** Optional sag in pixels for catenary hanging bridges */
   sag?: number;
 }
 
-/**
- * Continuous ramp / staircase collider ("الدروج").
- * Eliminates all corner snagging, downhill bouncing, ceiling traps, and fall-throughs!
- */
 export interface DungeonSlope {
   x1: number;
   y1: number;
   x2: number;
   y2: number;
-  kind: 'stone_stairs' | 'wood_ramp';
+  kind: 'wood_ramp' | 'stone_stairs' | 'obsidian_stairs';
   oneWay: boolean;
-  /** Optional visual masonry base depth under stone stairs */
   baseY?: number;
 }
 
@@ -54,7 +49,7 @@ export interface Climbable {
   x: number;
   y: number;
   h: number;
-  kind: 'ladder' | 'chain';
+  kind: 'chain' | 'ladder';
 }
 
 export interface ElevatorSpec {
@@ -63,8 +58,8 @@ export interface ElevatorSpec {
   w: number;
   minY: number;
   maxY: number;
-  speed: number;
   startY: number;
+  speed: number;
   dir: 1 | -1;
 }
 
@@ -76,19 +71,41 @@ export interface HazardPool {
   kind: 'poison' | 'lava';
 }
 
+export interface DungeonOpening {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  direction: 'up' | 'down' | 'both';
+  biome: Zone2BiomeId;
+  labelEn: string;
+  labelAr: string;
+}
+
+export interface LootChestSpec {
+  id: string;
+  x: number;
+  y: number; // Floor Y where chest base rests
+  tier: EquipTier;
+  biome: Zone2BiomeId;
+  preferShieldChance?: number;
+}
+
 export interface RestShrine {
   id: string;
   x: number;
-  y: number; // floor Y where the shrine stands
-  biome: 'catacombs' | 'forge';
+  y: number;
+  biome: Zone2BiomeId;
 }
 
 export interface RareHealPickupSpot {
   id: string;
   x: number;
-  y: number; // floor Y under the glowing Crimson Blood Flask relic
-  biome: 'ramparts' | 'catacombs' | 'forge';
-  branch: 'upper' | 'lower' | 'secret';
+  y: number;
+  biome: Zone2BiomeId;
+  hintEn: string;
+  hintAr: string;
 }
 
 export interface ActiveRarePickup extends RareHealPickupSpot {
@@ -96,26 +113,29 @@ export interface ActiveRarePickup extends RareHealPickupSpot {
 }
 
 export type DungeonEnemyKind =
+  | 'mcf_skeleton'
+  | 'mcf_goblin'
+  | 'mcf_mushroom'
+  | 'mcf_flying_eye'
+  | 'slime'
   | 'oco_knight'
   | 'oco_archer'
   | 'oco_necromancer'
   | 'oco_paladin'
   | 'oco_boss_knight'
-  | 'oco_king'
-  | 'mcf_skeleton'
-  | 'mcf_goblin'
-  | 'mcf_mushroom'
-  | 'mcf_flying_eye'
-  | 'slime';
+  | 'oco_king';
 
 export interface EnemySpawn {
   id: string;
   kind: DungeonEnemyKind;
   x: number;
-  footY: number;
+  footY: number; // Foot Y for ground enemies; center Y for flying eye
   patrolMinX: number;
   patrolMaxX: number;
   facing?: 1 | -1;
+  biome: Zone2BiomeId;
+  squadId: string;
+  lootTier: EquipTier;
 }
 
 export type DungeonPropKind =
@@ -125,25 +145,25 @@ export type DungeonPropKind =
   | 'lantern_amber'
   | 'lantern_purple'
   | 'barred_window'
-  | 'gothic_arch'
   | 'sewer_pipe'
-  | 'spores'
-  | 'barrels'
-  | 'drip'
   | 'hanging_chain_decor'
   | 'hanging_cage'
+  | 'barrels'
+  | 'gothic_arch'
+  | 'spores'
+  | 'drip'
   | 'cobweb'
   | 'lava_vent'
   | 'rune_pillar'
   | 'overlook_brazier';
 
 export interface DungeonProp {
+  kind: DungeonPropKind;
   x: number;
   y: number;
   w?: number;
   h?: number;
-  flip?: boolean;
-  kind: DungeonPropKind;
+  color?: string;
 }
 
 export interface BgVaultArch {
@@ -151,578 +171,932 @@ export interface BgVaultArch {
   y: number;
   w: number;
   h: number;
-  variant: 'aqueduct' | 'cathedral' | 'cistern' | 'crypt' | 'obsidian' | 'sanctum';
+  depth: 1 | 2;
+  biome?: Zone2BiomeId;
 }
 
 export const ARENA_WIDTH = 1360;
 export const ARENA_HEIGHT = 380;
 
-// Massively expanded Dead Cells-scale Zone 2 world!
-export const DUNGEON_WORLD_WIDTH = 8600;
-export const DUNGEON_WORLD_HEIGHT = 1520;
+// Zone 1 ("The Cursed Depths") expanded Dead Cells multi-tiered labyrinth dimensions
+export const DUNGEON_WORLD_WIDTH = 13400;
+export const DUNGEON_WORLD_HEIGHT = 2360;
 
-export const SANCTUM_TRIGGER_X = 7635;
-export const SANCTUM_MIN_X = 7544;
-export const SANCTUM_MAX_X = 8520;
-export const SANCTUM_FLOOR_Y = 860;
-export const NIGHTBORNE_SPAWN_X = 8240;
+export const SANCTUM_MIN_X = 12146;
+export const SANCTUM_TRIGGER_X = 12265;
+export const SANCTUM_MAX_X = 13260;
+export const SANCTUM_FLOOR_Y = 1080;
+export const NIGHTBORNE_SPAWN_X = 12860;
 
-// Post-Dragon Single Checkpoint Brazier & West Return Archway back to Zone 1 (Dragon Arena)
+// Zone 1 Entry + Sanctum Ascent Gate + Zone 2 Return Gate
+export const ZONE1_START_POS = { x: 1528, y: 279 } as const;
+export const SANCTUM_ASCENT_GATE = { x: 13170, y: SANCTUM_FLOOR_Y } as const;
+export const ZONE2_RETURN_TO_DEPTHS_GATE = { x: 64, y: 274 } as const;
 export const ZONE2_RETURN_GATE = { x: 1384, y: 278 } as const;
 export const ZONE2_CHECKPOINT_BRAZIER = { x: 1528, y: 279 } as const;
 
-// Arena sealing barrier while Dragon is alive (shatters on Dragon defeat)
+// Solid wall that seals the eastern edge of Zone 2 Dragon Arena
 export const ARENA_SEAL_BLOCK: SolidBlock = {
-  x: 1344,
-  y: 60,
-  w: 22,
-  h: 224,
-  style: 'pillar',
+  x: 1356,
+  y: 0,
+  w: 24,
+  h: 380,
+  style: 'rock',
 };
 
-// Sanctum Boss Gate that seals shut when NightBorne awakens, and opens when defeated
+// Glowing purple arcane barrier sealing NightBorne's Sanctum during the boss fight
 export const SANCTUM_BOSS_GATE: SolidBlock = {
-  x: 7516,
-  y: 560,
+  x: 12120,
+  y: 660,
   w: 26,
-  h: 300,
-  style: 'sanctum_stone',
+  h: 420,
+  style: 'brick_sanctum',
 };
 
 export function getZone2BiomeAtX(worldX: number): Zone2BiomeId {
   if (worldX < 1356) return 'arena';
-  if (worldX < 3080) return 'ramparts';
-  if (worldX < 5180) return 'catacombs';
-  if (worldX < 7500) return 'forge';
+  if (worldX < 4520) return 'ramparts';
+  if (worldX < 8420) return 'catacombs';
+  if (worldX < 12110) return 'forge';
   return 'sanctum';
 }
 
 export function getSlopeYAt(slope: DungeonSlope, x: number): number {
-  const minX = Math.min(slope.x1, slope.x2);
-  const maxX = Math.max(slope.x1, slope.x2);
-  if (maxX <= minX) return slope.y1;
-  const clamped = Math.max(minX, Math.min(maxX, x));
-  const t = (clamped - slope.x1) / (slope.x2 - slope.x1);
+  const dx = slope.x2 - slope.x1;
+  if (Math.abs(dx) < 0.001) return Math.min(slope.y1, slope.y2);
+  const t = Math.max(0, Math.min(1, (x - slope.x1) / dx));
   return slope.y1 + (slope.y2 - slope.y1) * t;
 }
 
-// =========================================================================
-// CONTINUOUS STAIRCASES & WOODEN SCAFFOLDING RAMPS (100% SMOOTH WALKING)
-// =========================================================================
-export const DUNGEON_SLOPES: DungeonSlope[] = [
-  // BIOME 1: SHATTERED RAMPARTS (x: 1360..3080)
-  // Grand descending stone staircase from rocky tunnel (y=282) down to Ramparts Courtyard (y=520)
-  { x1: 1840, y1: 282, x2: 2220, y2: 520, kind: 'stone_stairs', oneWay: false, baseY: 590 },
-  // Wooden scaffolding ramp ascending from Courtyard (y=520) up to Upper Ramparts Deck (y=380)
-  { x1: 2340, y1: 520, x2: 2540, y2: 380, kind: 'wood_ramp', oneWay: true },
-  // Wooden ramp connecting Upper Ramparts Deck (y=380) to Watchtower Overlook (y=252)
-  { x1: 2560, y1: 380, x2: 2740, y2: 252, kind: 'wood_ramp', oneWay: true },
-  // Smooth stone stairs descending from Ramparts Gate (y=520) into Toxic Catacombs Entry (y=680)
-  { x1: 2940, y1: 520, x2: 3200, y2: 680, kind: 'stone_stairs', oneWay: false, baseY: 760 },
+// ---------------------------------------------------------------------------
+// EXPLICIT WIDE VERIFIED OPENINGS (180–240px unobstructed vertical passages)
+// Every horizontal floor/ceiling slab is mathematically split around these gaps!
+// ---------------------------------------------------------------------------
+export const DUNGEON_OPENINGS: DungeonOpening[] = [
+  // Ramparts Region (x = 2400..4520)
+  {
+    id: 'open_ramparts_up_1',
+    x: 2680,
+    y: 620,
+    w: 210,
+    h: 56,
+    direction: 'up',
+    biome: 'ramparts',
+    labelEn: 'Watchtower Ascent',
+    labelAr: 'صعود برج المراقبة',
+  },
+  {
+    id: 'open_ramparts_up_attic',
+    x: 3340,
+    y: 320,
+    w: 200,
+    h: 56,
+    direction: 'up',
+    biome: 'ramparts',
+    labelEn: 'Watchtower Attic',
+    labelAr: 'عليّة البرج',
+  },
+  {
+    id: 'open_ramparts_up_return',
+    x: 4120,
+    y: 620,
+    w: 220,
+    h: 56,
+    direction: 'both',
+    biome: 'ramparts',
+    labelEn: 'East Rampart Shaft',
+    labelAr: 'ممر السور الشرقي',
+  },
+  {
+    id: 'open_ramparts_dn_1',
+    x: 3040,
+    y: 1040,
+    w: 220,
+    h: 56,
+    direction: 'down',
+    biome: 'ramparts',
+    labelEn: 'Undercroft Drop',
+    labelAr: 'هبوط السرداب السفلي',
+  },
+  {
+    id: 'open_ramparts_dn_return',
+    x: 4180,
+    y: 1040,
+    w: 210,
+    h: 56,
+    direction: 'both',
+    biome: 'ramparts',
+    labelEn: 'Crypt Return Shaft',
+    labelAr: 'مصعد العودة من السرداب',
+  },
 
-  // BIOME 2: TOXIC CATACOMBS (x: 3080..5180)
-  // Catacomb wooden zigzag ramps connecting Mid Catwalk (y=680) -> Lower Sewer Deck (y=940)
-  { x1: 3340, y1: 680, x2: 3560, y2: 810, kind: 'wood_ramp', oneWay: true },
-  { x1: 3580, y1: 810, x2: 3780, y2: 940, kind: 'wood_ramp', oneWay: true },
-  // Upper Aqueduct ascending ramp in Central Catacombs (y=680 -> y=540)
-  { x1: 3760, y1: 680, x2: 3960, y2: 540, kind: 'wood_ramp', oneWay: true },
-  // Sewer ascent ramp from lower toxic path (y=1040 -> y=880 -> y=740)
-  { x1: 4460, y1: 1040, x2: 4680, y2: 880, kind: 'wood_ramp', oneWay: true },
-  { x1: 4700, y1: 880, x2: 4880, y2: 740, kind: 'stone_stairs', oneWay: false, baseY: 960 },
+  // Catacombs & Grand Pillared Hall Region (x = 4520..8420)
+  {
+    id: 'open_catacombs_up_1',
+    x: 4920,
+    y: 620,
+    w: 220,
+    h: 56,
+    direction: 'up',
+    biome: 'catacombs',
+    labelEn: 'Hanging Rafters Shaft',
+    labelAr: 'صعود العوارض المعلقة',
+  },
+  {
+    id: 'open_catacombs_up_bell',
+    x: 6120,
+    y: 320,
+    w: 210,
+    h: 56,
+    direction: 'up',
+    biome: 'catacombs',
+    labelEn: 'Bell-Tower Attic',
+    labelAr: 'عليّة برج الجرس',
+  },
+  {
+    id: 'open_catacombs_up_return',
+    x: 7520,
+    y: 620,
+    w: 220,
+    h: 56,
+    direction: 'both',
+    biome: 'catacombs',
+    labelEn: 'Cathedral Drop',
+    labelAr: 'هبوط الكاتدرائية',
+  },
+  {
+    id: 'open_catacombs_dn_1',
+    x: 5340,
+    y: 1040,
+    w: 240,
+    h: 56,
+    direction: 'down',
+    biome: 'catacombs',
+    labelEn: 'Toxic Sewer Shaft',
+    labelAr: 'فتحة المجاري السامة',
+  },
+  {
+    id: 'open_catacombs_dn_deep',
+    x: 6360,
+    y: 1500,
+    w: 240,
+    h: 56,
+    direction: 'down',
+    biome: 'catacombs',
+    labelEn: 'Sunken Ossuary Drop',
+    labelAr: 'هبوط مدفن العظام الغارق',
+  },
+  {
+    id: 'open_catacombs_dn_ret_low',
+    x: 7860,
+    y: 1500,
+    w: 220,
+    h: 56,
+    direction: 'both',
+    biome: 'catacombs',
+    labelEn: 'Ossuary Ascent',
+    labelAr: 'صعود المدفن الغارق',
+  },
+  {
+    id: 'open_catacombs_dn_ret_mid',
+    x: 7860,
+    y: 1040,
+    w: 220,
+    h: 56,
+    direction: 'both',
+    biome: 'catacombs',
+    labelEn: 'Sewer Return Shaft',
+    labelAr: 'مصعد المجاري السامة',
+  },
 
-  // BIOME 3: MAGMA FORGE & OBSIDIAN HALLS (x: 5180..7500)
-  // Stone staircase descending from Catacombs Shrine (y=740) into Magma Forge Entry (y=920)
-  { x1: 5160, y1: 740, x2: 5420, y2: 920, kind: 'stone_stairs', oneWay: false, baseY: 1010 },
-  // Forge upper balcony wooden ramp (y=920 -> y=780)
-  { x1: 5560, y1: 920, x2: 5760, y2: 780, kind: 'wood_ramp', oneWay: true },
-  // Obsidian Grand Hall stepped ramp (y=920 -> y=780)
-  { x1: 6320, y1: 920, x2: 6520, y2: 780, kind: 'wood_ramp', oneWay: true },
-  // Royal Approach stone stairs rising up toward the Pre-Boss Shrine (y=960 -> y=820)
-  { x1: 6960, y1: 960, x2: 7180, y2: 820, kind: 'stone_stairs', oneWay: false, baseY: 1060 },
-  // Short ceremonial steps down from Pre-Boss Shrine (y=820) into NightBorne Sanctum (y=860)
-  { x1: 7440, y1: 820, x2: 7520, y2: 860, kind: 'stone_stairs', oneWay: false, baseY: 940 },
-  // Extra branching ramps for Upper Battlements, Upper Catacombs Aqueduct & Upper Forge Rafters
-  { x1: 2050, y1: 256, x2: 2220, y2: 170, kind: 'wood_ramp', oneWay: true },
-  { x1: 3250, y1: 680, x2: 3440, y2: 530, kind: 'wood_ramp', oneWay: true },
-  { x1: 3460, y1: 530, x2: 3660, y2: 416, kind: 'wood_ramp', oneWay: true },
-  { x1: 5430, y1: 920, x2: 5620, y2: 740, kind: 'wood_ramp', oneWay: true },
-  { x1: 5640, y1: 740, x2: 5830, y2: 560, kind: 'wood_ramp', oneWay: true },
+  // Magma Forge & Obsidian Chasm Region (x = 8420..12110)
+  {
+    id: 'open_forge_up_1',
+    x: 8840,
+    y: 620,
+    w: 220,
+    h: 56,
+    direction: 'up',
+    biome: 'forge',
+    labelEn: 'Sniper Battlements',
+    labelAr: 'شرفات القناصة العليا',
+  },
+  {
+    id: 'open_forge_up_gallery',
+    x: 9960,
+    y: 320,
+    w: 210,
+    h: 56,
+    direction: 'up',
+    biome: 'forge',
+    labelEn: 'Secret Treasure Gallery',
+    labelAr: 'رواق الكنوز السري',
+  },
+  {
+    id: 'open_forge_up_return',
+    x: 11260,
+    y: 620,
+    w: 220,
+    h: 56,
+    direction: 'both',
+    biome: 'forge',
+    labelEn: 'Obsidian Watch Drop',
+    labelAr: 'ممر الحراسة الشرقي',
+  },
+  {
+    id: 'open_forge_dn_1',
+    x: 9240,
+    y: 1040,
+    w: 240,
+    h: 56,
+    direction: 'down',
+    biome: 'forge',
+    labelEn: 'Deep Magma Veins',
+    labelAr: 'عروق الحمم العميقة',
+  },
+  {
+    id: 'open_forge_dn_vault',
+    x: 10200,
+    y: 1500,
+    w: 240,
+    h: 56,
+    direction: 'down',
+    biome: 'forge',
+    labelEn: 'Subterranean Forge Vault',
+    labelAr: 'قبو المسبك السفلي',
+  },
+  {
+    id: 'open_forge_dn_ret_low',
+    x: 11520,
+    y: 1500,
+    w: 220,
+    h: 56,
+    direction: 'both',
+    biome: 'forge',
+    labelEn: 'Forge Vault Ascent',
+    labelAr: 'صعود قبو المسبك',
+  },
+  {
+    id: 'open_forge_dn_ret_mid',
+    x: 11520,
+    y: 1040,
+    w: 220,
+    h: 56,
+    direction: 'both',
+    biome: 'forge',
+    labelEn: 'Sanctum Approach Shaft',
+    labelAr: 'ممر بوابة المذبح',
+  },
 ];
 
-// =========================================================================
-// REUSABLE REST SHRINES REMOVED — REPLACED BY RARE ONE-TIME HEAL PICKUPS!
-// =========================================================================
-export const DUNGEON_SHRINES: RestShrine[] = [];
-
-// 14 hidden & off-path candidate locations across Upper & Lower Zone 2 branches.
-// Only 3–4 Rare Crimson Blood Flask / Ancient Relic pickups spawn randomly per run!
-export const RARE_HEAL_PICKUP_CANDIDATES: RareHealPickupSpot[] = [
-  // Shattered Ramparts (Upper Bell-Tower, Watchtower, Lower Undercroft Vault, Hidden Crypt)
-  { id: 'rare_ramp_belltower', x: 2295, y: 170, biome: 'ramparts', branch: 'upper' },
-  { id: 'rare_ramp_watchtower', x: 2910, y: 252, biome: 'ramparts', branch: 'upper' },
-  { id: 'rare_ramp_undercroft', x: 2305, y: 760, biome: 'ramparts', branch: 'lower' },
-  { id: 'rare_ramp_deepcrypt', x: 2040, y: 896, biome: 'ramparts', branch: 'secret' },
-  // Toxic Catacombs (Upper Aqueduct High Road, Suspended Rafters, Deep Poison Vault, East Sump)
-  { id: 'rare_cat_west_aqueduct', x: 3735, y: 416, biome: 'catacombs', branch: 'upper' },
-  { id: 'rare_cat_central_rafter', x: 4285, y: 410, biome: 'catacombs', branch: 'upper' },
-  { id: 'rare_cat_east_gallery', x: 4775, y: 560, biome: 'catacombs', branch: 'upper' },
-  { id: 'rare_cat_sewer_alcove', x: 3825, y: 940, biome: 'catacombs', branch: 'lower' },
-  { id: 'rare_cat_east_sump', x: 5030, y: 1020, biome: 'catacombs', branch: 'secret' },
-  // Magma Forge & Obsidian Halls (Upper Smelter Rafters, Obsidian Vault, Lower Magma Under-Tunnel)
-  { id: 'rare_forge_west_rafter', x: 5915, y: 560, biome: 'forge', branch: 'upper' },
-  { id: 'rare_forge_high_vault', x: 6435, y: 520, biome: 'forge', branch: 'secret' },
-  { id: 'rare_forge_east_rafter', x: 7090, y: 560, biome: 'forge', branch: 'upper' },
-  { id: 'rare_forge_magma_ledge', x: 5545, y: 1085, biome: 'forge', branch: 'lower' },
-  { id: 'rare_forge_ember_vault', x: 6515, y: 1085, biome: 'forge', branch: 'lower' },
-];
-
-export function pickRandomRarePickups(count = 4): ActiveRarePickup[] {
-  const byBiome: Record<'ramparts' | 'catacombs' | 'forge', RareHealPickupSpot[]> = {
-    ramparts: RARE_HEAL_PICKUP_CANDIDATES.filter((c) => c.biome === 'ramparts'),
-    catacombs: RARE_HEAL_PICKUP_CANDIDATES.filter((c) => c.biome === 'catacombs'),
-    forge: RARE_HEAL_PICKUP_CANDIDATES.filter((c) => c.biome === 'forge'),
-  };
-  const chosen: RareHealPickupSpot[] = [];
-  const usedIds = new Set<string>();
-
-  // Guarantee 1 random spot per biome first (ramparts, catacombs, forge)
-  (['ramparts', 'catacombs', 'forge'] as const).forEach((b) => {
-    const pool = byBiome[b];
-    if (pool.length > 0 && chosen.length < count) {
-      const pick = pool[Math.floor(Math.random() * pool.length)];
-      chosen.push(pick);
-      usedIds.add(pick.id);
+// Deterministic horizontal slab splitter — guarantees ZERO solid block overlaps any opening!
+function splitHorizontalSlab(
+  xStart: number,
+  xEnd: number,
+  y: number,
+  h: number,
+  style: SolidBlockStyle,
+  gaps: { x: number; w: number }[],
+): SolidBlock[] {
+  const sorted = [...gaps]
+    .filter((g) => g.x + g.w > xStart && g.x < xEnd)
+    .sort((a, b) => a.x - b.x);
+  const blocks: SolidBlock[] = [];
+  let cursor = xStart;
+  for (const gap of sorted) {
+    const segEnd = Math.min(xEnd, gap.x);
+    if (segEnd - cursor >= 16) {
+      blocks.push({ x: cursor, y, w: segEnd - cursor, h, style });
     }
-  });
-
-  // Pick 4th bonus spot randomly from remaining candidates (favoring secret/upper/lower variety)
-  const rest = RARE_HEAL_PICKUP_CANDIDATES.filter((c) => !usedIds.has(c.id));
-  while (chosen.length < count && rest.length > 0) {
-    const idx = Math.floor(Math.random() * rest.length);
-    chosen.push(rest.splice(idx, 1)[0]);
+    cursor = Math.max(cursor, gap.x + gap.w);
   }
-
-  return chosen.map((spot) => ({ ...spot, collected: false }));
+  if (xEnd - cursor >= 16) {
+    blocks.push({ x: cursor, y, w: xEnd - cursor, h, style });
+  }
+  return blocks;
 }
 
-// =========================================================================
-// SOLID CARVED ROCK & MASONRY BLOCKS (Dead Cells Pitch-Black Cutaways)
-// =========================================================================
+function openingsAtLevel(yTarget: number): { x: number; w: number }[] {
+  return DUNGEON_OPENINGS.filter((o) => Math.abs(o.y - yTarget) <= 10).map((o) => ({
+    x: o.x,
+    w: o.w,
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// SOLID STONE WALLS & TIERED CEILINGS/FLOORS
+// ---------------------------------------------------------------------------
 export const DUNGEON_SOLID_BLOCKS: SolidBlock[] = [
-  // === ARENA EASTERN CLIFF FOUNDATION & BRIDGE UNDERCROFT GORGE (x: 1326..1652) ===
-  { x: 1326, y: 280, w: 34, h: 1240, style: 'tunnel_rock' },
-  { x: 1360, y: 476, w: 292, h: 1044, style: 'tunnel_rock' },
+  // =========================================================================
+  // 0. ENTRY DESCENT BRIDGE & STEPPED TERRACES (x = 1356..2440)
+  // Smooth warm-up descent from Zone 1 Start (x=1528, y=279) down to Main Spine (y=1040)
+  // =========================================================================
+  // Top roof over entry corridor
+  { x: 1356, y: 0, w: 1280, h: 92, style: 'rock' },
+  // Left boundary wall below entry bridge (prevents falling left below x=1356)
+  { x: 1340, y: 280, w: 36, h: 2080, style: 'rock' },
 
-  // === GLOBAL SUBTERRANEAN CEILING ROOF (x: 1648..8600) ===
-  // Entry rocky tunnel brow (leaves generous headroom >= 120px above tunnel & stairs!)
-  { x: 1648, y: 0, w: 280, h: 140, style: 'tunnel_rock' },
-  { x: 1928, y: 0, w: 180, h: 170, style: 'tunnel_rock' },
-  { x: 2108, y: 0, w: 180, h: 140, style: 'tunnel_rock' },
-  // Ramparts open-vault ceiling (raised to reveal Upper Bell-Tower High Road!)
-  { x: 2288, y: 0, w: 800, h: 48, style: 'tunnel_rock' },
-  // Catacombs high subterranean roof (carved higher for Upper Aqueduct High Road!)
-  { x: 3088, y: 0, w: 2092, h: 224, style: 'tunnel_rock' },
-  // Magma Forge towering volcanic cavern ceiling (carved higher for Upper Smelter Rafters!)
-  { x: 5180, y: 0, w: 2320, h: 312, style: 'obsidian_brick' },
-  // Sanctum of the NightBorne towering gothic vault ceiling (leaves 400px tall arena: y=460..860)
-  { x: 7500, y: 0, w: 1100, h: 460, style: 'sanctum_stone' },
+  // Entry terrace landing (x=1356..1680, floor y=280)
+  { x: 1356, y: 280, w: 324, h: 120, style: 'brick_teal' },
+  // Entry terrace 2 (x=1810..2020, floor y=460)
+  { x: 1810, y: 460, w: 210, h: 120, style: 'brick_teal' },
+  // Entry terrace 3 (x=2140..2360, floor y=640)
+  { x: 2140, y: 640, w: 220, h: 120, style: 'brick_teal' },
+  // Entry terrace 4 (x=2020..2260, floor y=840 — wraps back neatly, spacious drop to 1040)
+  { x: 1860, y: 840, w: 250, h: 90, style: 'brick_teal' },
+  // Left solid rock under entry terraces so player can't slip under left corner
+  { x: 1376, y: 400, w: 410, h: 640, style: 'rock' },
+  { x: 1376, y: 1040, w: 1040, h: 1320, style: 'rock' },
 
-  // =====================================================================
-  // BIOME 1: SHATTERED RAMPARTS (x: 1648..3080)
-  // =====================================================================
-  // Tunnel entry deck (y=282) + undercroft passage (y=384..476)
-  { x: 1648, y: 282, w: 196, h: 102, style: 'tunnel_rock' },
-  { x: 1648, y: 476, w: 240, h: 1044, style: 'tunnel_rock' },
-  // Solid foundation beneath the grand entry staircase (carved hollow below y=760 for Deep Crypt Tunnel!)
-  { x: 1840, y: 580, w: 380, h: 176, style: 'tunnel_rock' },
-  // Deep Crypt Secret Floor beneath Ramparts stairs (y=896, headroom y=756..896!)
-  { x: 1840, y: 896, w: 420, h: 624, style: 'dungeon_brick' },
+  // =========================================================================
+  // 1. TOPMOST WORLD CEILING CAP (y = 0..84)
+  // =========================================================================
+  { x: 2636, y: 0, w: 1900, h: 72, style: 'brick_teal' },
+  { x: 4536, y: 0, w: 3900, h: 72, style: 'brick_toxic' },
+  { x: 8436, y: 0, w: 3684, h: 72, style: 'brick_obsidian' },
+  { x: 12120, y: 0, w: 1280, h: 660, style: 'brick_sanctum' },
 
-  // Ramparts Main Courtyard Floor (y=520, x=2218..2944)
-  { x: 2218, y: 520, w: 726, h: 110, style: 'moss_stone' },
-  // Ramparts Lower Undercroft Secret Hall (floor y=760, open headroom y=630..760, opens west into Deep Crypt!)
-  { x: 2256, y: 760, w: 722, h: 760, style: 'dungeon_brick' },
-  // Ramparts Upper Bell-Tower Battlements Deck (y=170)
-  { x: 2218, y: 170, w: 220, h: 34, style: 'dungeon_brick' },
-  // Ramparts Upper Watchtower Masonry Deck (y=252)
-  { x: 2740, y: 252, w: 240, h: 36, style: 'dungeon_brick' },
-  // Ramparts Eastern Gatehouse Divider Wall (wide pass-through openings above y=520 & below y=630)
-  { x: 2980, y: 48, w: 56, h: 120, style: 'pillar' },
-  { x: 2980, y: 310, w: 56, h: 100, style: 'pillar' },
-  // Solid mass under Ramparts->Catacombs stairs
-  { x: 2940, y: 740, w: 260, h: 780, style: 'tunnel_rock' },
+  // =========================================================================
+  // 2. UPPER-2 ATTIC & SECRET GALLERY FLOOR SLABS (y = 320, h = 48)
+  // Watchtower Attic (2960..4040), Bell-Tower Attic (5680..7260), Secret Gallery (9560..11160)
+  // =========================================================================
+  ...splitHorizontalSlab(2960, 4040, 320, 48, 'brick_teal', openingsAtLevel(320)),
+  ...splitHorizontalSlab(5680, 7260, 320, 48, 'brick_toxic', openingsAtLevel(320)),
+  ...splitHorizontalSlab(9560, 11160, 320, 48, 'brick_obsidian', openingsAtLevel(320)),
 
-  // =====================================================================
-  // BIOME 2: TOXIC CATACOMBS (x: 3080..5180)
-  // =====================================================================
-  // Catacombs Entry Terrace (y=680, x=3196..3420)
-  { x: 3196, y: 680, w: 224, h: 74, style: 'moss_stone' },
-  // Central Catacombs Upper Aqueduct Pier (y=540, x=3956..4360)
-  { x: 3956, y: 540, w: 404, h: 42, style: 'dungeon_brick' },
-  // Central Catacombs Mid Island (y=740, x=3920..4280)
-  { x: 3920, y: 740, w: 360, h: 46, style: 'moss_stone' },
-  // Catacombs Lower Sewer Island #1 (y=940, x=3760..4040)
-  { x: 3760, y: 940, w: 280, h: 64, style: 'dungeon_brick' },
-  // Catacombs Lower Sewer Pier #2 (y=1040, x=4220..4464)
-  { x: 4220, y: 1040, w: 244, h: 480, style: 'moss_stone' },
-  // Catacombs Deep West Bedrock under Poison Pool #1
-  { x: 3180, y: 1160, w: 240, h: 360, style: 'tunnel_rock' },
-  // Solid Poison Basin Floor (so wading/jumping out is always solid underfoot!)
-  { x: 3180, y: 1210, w: 1700, h: 310, style: 'tunnel_rock' },
-  // Catacombs Mid-East Pillar Divider with wide open arches
-  { x: 4380, y: 224, w: 48, h: 120, style: 'pillar' },
-  { x: 4380, y: 590, w: 48, h: 110, style: 'pillar' },
-  // Catacombs Upper Aqueduct High Deck (West & Central branches!)
-  { x: 3656, y: 416, w: 230, h: 34, style: 'dungeon_brick' },
-  { x: 4140, y: 410, w: 220, h: 34, style: 'dungeon_brick' },
-  // Catacombs Eastern Upper Gallery (y=560, x=4560..4840)
-  { x: 4560, y: 560, w: 280, h: 36, style: 'dungeon_brick' },
-  // Catacombs Eastern Terrace Floor (y=740, x=4876..5164, carved hollow underneath for East Sump Alcove!)
-  { x: 4876, y: 740, w: 288, h: 112, style: 'moss_stone' },
-  // Catacombs Secret East Sump Chamber Floor (y=1020, headroom y=852..1020!)
-  { x: 4876, y: 1020, w: 288, h: 500, style: 'dungeon_brick' },
+  // Attic side end-walls (gives cozy distinct secret rooms with 248px headroom y=72..320)
+  { x: 2912, y: 72, w: 48, h: 296, style: 'brick_teal' },
+  { x: 4040, y: 72, w: 48, h: 296, style: 'brick_teal' },
+  { x: 5632, y: 72, w: 48, h: 296, style: 'brick_toxic' },
+  { x: 7260, y: 72, w: 48, h: 296, style: 'brick_toxic' },
+  { x: 9512, y: 72, w: 48, h: 296, style: 'brick_obsidian' },
+  { x: 11160, y: 72, w: 48, h: 296, style: 'brick_obsidian' },
 
-  // =====================================================================
-  // BIOME 3: MAGMA FORGE & OBSIDIAN HALLS (x: 5180..7500)
-  // =====================================================================
-  // Foundation beneath Forge Entry Stairs
-  { x: 5160, y: 980, w: 260, h: 540, style: 'obsidian_brick' },
-  // Magma Forge Entry Hall (y=920, x=5416..5760, carved hollow below y=980 for Lower Magma Under-Tunnel!)
-  { x: 5416, y: 920, w: 344, h: 68, style: 'obsidian_brick' },
-  { x: 5416, y: 1085, w: 310, h: 435, style: 'obsidian_brick' },
-  // Magma Forge Upper Smelter Rafters Deck (y=560 & y=520)
-  { x: 5824, y: 560, w: 240, h: 34, style: 'obsidian_brick' },
-  { x: 6330, y: 520, w: 240, h: 34, style: 'obsidian_brick' },
-  { x: 6960, y: 560, w: 220, h: 34, style: 'obsidian_brick' },
-  // Magma Forge Upper Sniper Balcony #1 (y=780, x=5756..6040)
-  { x: 5756, y: 780, w: 284, h: 42, style: 'obsidian_brick' },
-  // Magma Pier #1 rising from Lava Pit #1 (y=960, x=5900..6120)
-  { x: 5900, y: 960, w: 220, h: 560, style: 'obsidian_brick' },
-  // Obsidian Halls Central Fortress Deck (y=920, carved hollow below y=988 for Lower Ember Vault!)
-  { x: 6260, y: 920, w: 400, h: 68, style: 'obsidian_brick' },
-  { x: 6320, y: 1085, w: 320, h: 435, style: 'obsidian_brick' },
-  // Obsidian Halls Upper Necromancer Loft (y=780, x=6516..6820)
-  { x: 6516, y: 780, w: 304, h: 40, style: 'obsidian_brick' },
-  // Volcanic Divider Columns with wide arch clearances
-  { x: 6260, y: 312, w: 46, h: 120, style: 'pillar' },
-  { x: 6840, y: 312, w: 46, h: 140, style: 'pillar' },
-  // Royal Vanguard Bridge Pier over Lava Pit #2 (y=960, x=6800..6964)
-  { x: 6800, y: 960, w: 164, h: 560, style: 'obsidian_brick' },
-  // Solid Magma Basin Floor beneath Lava Pits (y=1300)
-  { x: 5700, y: 1300, w: 1460, h: 220, style: 'obsidian_brick' },
-  // Pre-Boss Sanctum Approach Terrace (y=820, x=7176..7444)
-  { x: 7176, y: 820, w: 268, h: 700, style: 'sanctum_stone' },
-  // Sanctum Threshold Masonry under short steps
-  { x: 7440, y: 920, w: 84, h: 600, style: 'sanctum_stone' },
+  // =========================================================================
+  // 3. UPPER-1 BRANCH FLOOR SLABS (y = 620, h = 52)
+  // Watchtower Ramparts (2540..4460), Hanging Rafters (4760..7920), Sniper Battlements (8680..11680)
+  // =========================================================================
+  ...splitHorizontalSlab(2540, 4460, 620, 52, 'brick_teal', openingsAtLevel(620)),
+  ...splitHorizontalSlab(4760, 7920, 620, 52, 'brick_toxic', openingsAtLevel(620)),
+  ...splitHorizontalSlab(8680, 11680, 620, 52, 'brick_obsidian', openingsAtLevel(620)),
 
-  // =====================================================================
-  // BIOME 4: SANCTUM OF THE NIGHTBORNE (x: 7500..8600)
-  // =====================================================================
-  // Grand Sanctum Boss Arena Floor (y=860, x=7516..8564)
-  { x: 7516, y: 860, w: 1048, h: 660, style: 'sanctum_stone' },
-  // Far Eastern World Wall sealing the Sanctum
-  { x: 8564, y: 0, w: 40, h: 1520, style: 'sanctum_stone' },
+  // Biome bulkhead walls ONLY in the Upper-1 layer (leaving Main Spine completely open!)
+  { x: 4460, y: 72, w: 76, h: 600, style: 'rock' },
+  { x: 7920, y: 72, w: 80, h: 600, style: 'rock' },
+  { x: 11680, y: 72, w: 80, h: 600, style: 'rock' },
+
+  // =========================================================================
+  // 4. MAIN MIDDLE SPINE FLOOR SLABS (y = 1040, h = 56)
+  // Shattered Ramparts -> Grand Pillared Hall -> Obsidian Chasm -> Gate of NightBorne
+  // =========================================================================
+  ...splitHorizontalSlab(2380, 4520, 1040, 56, 'brick_teal', openingsAtLevel(1040)),
+  ...splitHorizontalSlab(4520, 8420, 1040, 56, 'brick_toxic', openingsAtLevel(1040)),
+  ...splitHorizontalSlab(8420, 12120, 1040, 56, 'brick_obsidian', openingsAtLevel(1040)),
+
+  // =========================================================================
+  // 5. LOWER-1 BRANCH FLOOR SLABS (y = 1500, h = 56)
+  // Undercroft Crypt (2840..4480), Deep Toxic Sewers (5120..8180), Deep Magma Veins (9020..11860)
+  // =========================================================================
+  ...splitHorizontalSlab(2840, 4480, 1500, 56, 'brick_teal', openingsAtLevel(1500)),
+  // Poison basin pit cutout inside Deep Toxic Sewers (x=6880..7220 drops 48px into acid)
+  ...splitHorizontalSlab(5120, 8180, 1500, 56, 'brick_toxic', [
+    ...openingsAtLevel(1500),
+    { x: 6880, w: 340 },
+  ]),
+  { x: 6880, y: 1556, w: 340, h: 52, style: 'brick_toxic' },
+
+  // Lava basin cutout inside Deep Magma Veins (x=10760..11120 drops 48px into molten lava)
+  ...splitHorizontalSlab(9020, 11860, 1500, 56, 'brick_obsidian', [
+    ...openingsAtLevel(1500),
+    { x: 10760, w: 360 },
+  ]),
+  { x: 10760, y: 1556, w: 360, h: 52, style: 'brick_obsidian' },
+
+  // Lower-1 left/right rock boundary walls
+  { x: 2416, y: 1096, w: 424, h: 1264, style: 'rock' },
+  { x: 4480, y: 1096, w: 640, h: 1264, style: 'rock' },
+  { x: 8180, y: 1096, w: 840, h: 1264, style: 'rock' },
+  { x: 11860, y: 1096, w: 260, h: 1264, style: 'rock' },
+
+  // Undercroft bottom bedrock seal (below y=1556 in Ramparts lower-1)
+  { x: 2840, y: 1556, w: 1640, h: 804, style: 'rock' },
+
+  // =========================================================================
+  // 6. LOWER-2 DEEP SUB-BRANCH FLOORS (y = 1940, h = 64) + BEDROCK (y = 2120..2360)
+  // Sunken Ossuary & Flooded Acid Cisterns (5560..8180)
+  // Subterranean Forge Vault (9480..11860)
+  // =========================================================================
+  // Catacombs Lower-2 left wall
+  { x: 5120, y: 1556, w: 440, h: 804, style: 'rock' },
+  // Sunken Ossuary floor with acid cistern basin (x=6900..7420)
+  ...splitHorizontalSlab(5560, 8180, 1940, 64, 'brick_toxic', [{ x: 6900, w: 520 }]),
+  { x: 6900, y: 2012, w: 520, h: 80, style: 'brick_toxic' },
+  { x: 5560, y: 2092, w: 2620, h: 268, style: 'rock' },
+
+  // Forge Lower-2 left wall
+  { x: 9020, y: 1556, w: 460, h: 804, style: 'rock' },
+  // Subterranean Forge floor with magma pit basin (x=10640..11160)
+  ...splitHorizontalSlab(9480, 11860, 1940, 64, 'brick_obsidian', [{ x: 10640, w: 520 }]),
+  { x: 10640, y: 2012, w: 520, h: 80, style: 'brick_obsidian' },
+  { x: 9480, y: 2092, w: 2380, h: 268, style: 'rock' },
+
+  // =========================================================================
+  // 7. SANCTUM OF THE NIGHTBORNE (x = 12120..13400, floor y = 1080)
+  // =========================================================================
+  // Step down seamlessly from 1040 -> 1080 into the grand Sanctum
+  { x: 12120, y: 1080, w: 1280, h: 1280, style: 'brick_sanctum' },
+  // Eastern stone boundary wall of Sanctum
+  { x: 13270, y: 660, w: 130, h: 420, style: 'brick_sanctum' },
 ];
 
-// =========================================================================
-// ONE-WAY PLATFORMS, BRIDGES & CATWALKS (Every gap comfortably reachable!)
-// =========================================================================
+// ---------------------------------------------------------------------------
+// PLATFORMS: Wooden One-Way Grates over Drop-Shafts, Scaffolding, Bridges & Boss Ledges
+// ---------------------------------------------------------------------------
 export const DUNGEON_PLATFORMS: DungeonPlatform[] = [
-  // === SOLID CRUMBLING STONE BRIDGE (x: 1356..1652, oneWay: false) ===
-  { x: 1356, y: 278, w: 98, oneWay: false, kind: 'bridge_stone' },
-  { x: 1454, y: 279, w: 34, oneWay: false, kind: 'bridge_plank' },
-  { x: 1488, y: 279, w: 82, oneWay: false, kind: 'bridge_stone' },
-  { x: 1570, y: 281, w: 32, oneWay: false, kind: 'bridge_plank' },
-  { x: 1602, y: 281, w: 50, oneWay: false, kind: 'bridge_stone' },
+  // Entry Ramparts stepping ledges (positioned cleanly beside descending stone staircases — zero stair clipping)
+  { x: 1836, y: 356, w: 124, h: 14, oneWay: true, kind: 'wood_scaffold' },
+  { x: 2164, y: 536, w: 124, h: 14, oneWay: true, kind: 'wood_scaffold' },
+  { x: 2110, y: 742, w: 160, h: 14, oneWay: true, kind: 'wood_scaffold' },
+  { x: 2120, y: 944, w: 170, h: 14, oneWay: true, kind: 'wood_scaffold' },
 
-  // === BIOME 1: SHATTERED RAMPARTS ===
-  { x: 1960, y: 256, w: 112, oneWay: true, kind: 'scaffold_wood' },
-  { x: 2120, y: 320, w: 120, oneWay: true, kind: 'scaffold_wood' },
-  { x: 2536, y: 380, w: 184, oneWay: true, kind: 'scaffold_wood' },
-  { x: 2290, y: 320, w: 140, oneWay: true, kind: 'stone_ledge' },
-  { x: 2760, y: 420, w: 148, oneWay: true, kind: 'scaffold_wood' },
-  // Ramparts Lower Secret Hall stepping platforms (back up to courtyard!)
-  { x: 2340, y: 690, w: 120, oneWay: true, kind: 'scaffold_wood' },
-  { x: 2640, y: 640, w: 132, oneWay: true, kind: 'scaffold_wood' },
-  // Hanging bridge spanning from Watchtower to East Ramparts Balcony
-  { x: 2980, y: 256, w: 180, oneWay: true, kind: 'hanging_bridge', sag: 8 },
+  // --- ONE-WAY WOODEN DROP-THROUGH GRATES across EVERY vertical opening ---
+  // (Allows running smoothly across the corridor OR pressing S / Down to drop straight down!)
+  ...DUNGEON_OPENINGS.map(
+    (o): DungeonPlatform => ({
+      x: o.x + 8,
+      y: o.y,
+      w: o.w - 16,
+      h: 12,
+      oneWay: true,
+      kind: o.biome === 'forge' ? 'obsidian_bridge' : 'wood_plank',
+    }),
+  ),
 
-  // === BIOME 2: TOXIC CATACOMBS ===
-  // Hanging bridges & wooden catwalks over Poison Pool #1 (x: 3420..3760)
-  { x: 3420, y: 680, w: 340, oneWay: true, kind: 'hanging_bridge', sag: 12 },
-  { x: 3460, y: 1050, w: 150, oneWay: true, kind: 'bridge_plank' },
-  { x: 3630, y: 1000, w: 130, oneWay: true, kind: 'scaffold_wood' },
-  // Central Catacombs connecting ledges (every vertical hop <= 75px!)
-  { x: 3740, y: 608, w: 120, oneWay: true, kind: 'scaffold_wood' },
-  { x: 3840, y: 810, w: 110, oneWay: true, kind: 'scaffold_wood' },
-  // Catwalks over Poison Pool #2 (x: 4040..4220) & Pool #3 (x: 4464..4876)
-  { x: 4050, y: 980, w: 160, oneWay: true, kind: 'bridge_plank' },
-  { x: 4360, y: 640, w: 196, oneWay: true, kind: 'hanging_bridge', sag: 10 },
-  { x: 4320, y: 860, w: 140, oneWay: true, kind: 'scaffold_wood' },
-  { x: 4520, y: 740, w: 140, oneWay: true, kind: 'scaffold_wood' },
-  { x: 4680, y: 1050, w: 150, oneWay: true, kind: 'bridge_plank' },
-  { x: 4720, y: 650, w: 130, oneWay: true, kind: 'stone_ledge' },
+  // Mid-shaft stepping platforms inside tall vertical shafts so players can also jump-climb without chains!
+  // Ramparts Up 1 (2680..2890, y 1040->620)
+  { x: 2700, y: 900, w: 92, h: 12, oneWay: true, kind: 'wood_scaffold' },
+  { x: 2786, y: 760, w: 92, h: 12, oneWay: true, kind: 'wood_scaffold' },
+  // Ramparts Attic Up (3340..3540, y 620->320)
+  { x: 3360, y: 472, w: 110, h: 12, oneWay: true, kind: 'wood_scaffold' },
+  // Ramparts Up Return (4120..4340, y 1040->620)
+  { x: 4140, y: 896, w: 94, h: 12, oneWay: true, kind: 'wood_scaffold' },
+  { x: 4226, y: 756, w: 94, h: 12, oneWay: true, kind: 'wood_scaffold' },
+  // Ramparts Down 1 (3040..3260, y 1040->1500)
+  { x: 3060, y: 1200, w: 96, h: 12, oneWay: true, kind: 'wood_scaffold' },
+  { x: 3148, y: 1352, w: 96, h: 12, oneWay: true, kind: 'wood_scaffold' },
+  // Ramparts Down Return (4180..4390, y 1040->1500)
+  { x: 4200, y: 1352, w: 94, h: 12, oneWay: true, kind: 'wood_scaffold' },
+  { x: 4282, y: 1200, w: 94, h: 12, oneWay: true, kind: 'wood_scaffold' },
 
-  // === BIOME 3: MAGMA FORGE & OBSIDIAN HALLS ===
-  // Walkways over Lava Pit #1 (x: 5760..6260)
-  { x: 5770, y: 940, w: 116, oneWay: true, kind: 'obsidian_ledge' },
-  { x: 6040, y: 830, w: 136, oneWay: true, kind: 'obsidian_ledge' },
-  { x: 6134, y: 940, w: 114, oneWay: true, kind: 'obsidian_ledge' },
-  { x: 5860, y: 670, w: 160, oneWay: true, kind: 'scaffold_wood' },
-  { x: 6080, y: 620, w: 168, oneWay: true, kind: 'hanging_bridge', sag: 10 },
-  // Obsidian Halls Central Tiered Combat Walkways
-  { x: 6320, y: 670, w: 164, oneWay: true, kind: 'obsidian_ledge' },
-  { x: 6540, y: 650, w: 140, oneWay: true, kind: 'obsidian_ledge' },
-  // Walkways over Lava Pit #2 (x: 6660..6800 & 6964..7176)
-  { x: 6670, y: 936, w: 122, oneWay: true, kind: 'obsidian_ledge' },
-  { x: 6820, y: 780, w: 164, oneWay: true, kind: 'hanging_bridge', sag: 9 },
-  { x: 7020, y: 750, w: 132, oneWay: true, kind: 'obsidian_ledge' },
+  // Catacombs Up 1 (4920..5140, y 1040->620)
+  { x: 4940, y: 896, w: 96, h: 12, oneWay: true, kind: 'wood_scaffold' },
+  { x: 5026, y: 756, w: 96, h: 12, oneWay: true, kind: 'wood_scaffold' },
+  // Catacombs Bell-Tower Up (6120..6330, y 620->320)
+  { x: 6140, y: 472, w: 110, h: 12, oneWay: true, kind: 'wood_scaffold' },
+  // Catacombs Up Return (7520..7740, y 1040->620)
+  { x: 7540, y: 896, w: 96, h: 12, oneWay: true, kind: 'wood_scaffold' },
+  { x: 7626, y: 756, w: 96, h: 12, oneWay: true, kind: 'wood_scaffold' },
+  // Catacombs Down 1 (5340..5580, y 1040->1500)
+  { x: 5360, y: 1200, w: 100, h: 12, oneWay: true, kind: 'wood_scaffold' },
+  { x: 5460, y: 1352, w: 100, h: 12, oneWay: true, kind: 'wood_scaffold' },
+  // Catacombs Down Deep (6360..6600, y 1500->1940)
+  { x: 6380, y: 1650, w: 100, h: 12, oneWay: true, kind: 'wood_scaffold' },
+  { x: 6480, y: 1796, w: 100, h: 12, oneWay: true, kind: 'wood_scaffold' },
+  // Catacombs Deep Return Shaft (7860..8080, y 1940->1500->1040)
+  { x: 7880, y: 1796, w: 96, h: 12, oneWay: true, kind: 'wood_scaffold' },
+  { x: 7966, y: 1648, w: 96, h: 12, oneWay: true, kind: 'wood_scaffold' },
+  { x: 7880, y: 1352, w: 96, h: 12, oneWay: true, kind: 'wood_scaffold' },
+  { x: 7966, y: 1200, w: 96, h: 12, oneWay: true, kind: 'wood_scaffold' },
 
-  // === BIOME 1 UPPER BELL-TOWER & LOWER DEEP CRYPT BRANCH BRIDGES ===
-  { x: 2438, y: 206, w: 294, oneWay: true, kind: 'hanging_bridge', sag: 10 },
-  { x: 2180, y: 828, w: 112, oneWay: true, kind: 'scaffold_wood' },
+  // Forge Up 1 (8840..9060, y 1040->620)
+  { x: 8860, y: 896, w: 96, h: 12, oneWay: true, kind: 'obsidian_bridge' },
+  { x: 8946, y: 756, w: 96, h: 12, oneWay: true, kind: 'obsidian_bridge' },
+  // Forge Gallery Up (9960..10170, y 620->320)
+  { x: 9980, y: 472, w: 110, h: 12, oneWay: true, kind: 'obsidian_bridge' },
+  // Forge Up Return (11260..11480, y 1040->620)
+  { x: 11280, y: 896, w: 96, h: 12, oneWay: true, kind: 'obsidian_bridge' },
+  { x: 11366, y: 756, w: 96, h: 12, oneWay: true, kind: 'obsidian_bridge' },
+  // Forge Down 1 (9240..9480, y 1040->1500)
+  { x: 9260, y: 1200, w: 100, h: 12, oneWay: true, kind: 'obsidian_bridge' },
+  { x: 9360, y: 1352, w: 100, h: 12, oneWay: true, kind: 'obsidian_bridge' },
+  // Forge Down Vault (10200..10440, y 1500->1940)
+  { x: 10220, y: 1650, w: 100, h: 12, oneWay: true, kind: 'obsidian_bridge' },
+  { x: 10320, y: 1796, w: 100, h: 12, oneWay: true, kind: 'obsidian_bridge' },
+  // Forge Deep Return Shaft (11520..11740, y 1940->1500->1040)
+  { x: 11540, y: 1796, w: 96, h: 12, oneWay: true, kind: 'obsidian_bridge' },
+  { x: 11626, y: 1648, w: 96, h: 12, oneWay: true, kind: 'obsidian_bridge' },
+  { x: 11540, y: 1352, w: 96, h: 12, oneWay: true, kind: 'obsidian_bridge' },
+  { x: 11626, y: 1200, w: 96, h: 12, oneWay: true, kind: 'obsidian_bridge' },
 
-  // === BIOME 2 UPPER AQUEDUCT HIGH ROAD & EAST SUMP BRANCH BRIDGES ===
-  { x: 3886, y: 418, w: 254, oneWay: true, kind: 'hanging_bridge', sag: 9 },
-  { x: 4360, y: 452, w: 210, oneWay: true, kind: 'hanging_bridge', sag: 8 },
-  { x: 4770, y: 1020, w: 116, oneWay: true, kind: 'bridge_plank' },
+  // --- COMBAT & ACROBATICS LEDGES INSIDE MAIN HALLS & HAZARD CROSSINGS ---
+  // Grand Pillared Hall tactical balconies (Main Spine)
+  { x: 5820, y: 910, w: 220, h: 14, oneWay: true, kind: 'stone_ledge' },
+  { x: 6580, y: 890, w: 240, h: 14, oneWay: true, kind: 'stone_ledge' },
+  { x: 7100, y: 920, w: 180, h: 14, oneWay: true, kind: 'wood_scaffold' },
 
-  // === BIOME 3 UPPER SMELTER RAFTERS & LOWER MAGMA UNDER-TUNNEL BRIDGES ===
-  { x: 6064, y: 540, w: 264, oneWay: true, kind: 'hanging_bridge', sag: 10 },
-  { x: 6570, y: 540, w: 386, oneWay: true, kind: 'hanging_bridge', sag: 12 },
-  { x: 7168, y: 668, w: 140, oneWay: true, kind: 'obsidian_ledge' },
-  { x: 5728, y: 1086, w: 158, oneWay: true, kind: 'obsidian_ledge' },
-  { x: 6130, y: 1086, w: 178, oneWay: true, kind: 'obsidian_ledge' },
-  { x: 6650, y: 1086, w: 146, oneWay: true, kind: 'obsidian_ledge' },
+  // Rope bridge over Deep Toxic Sewer acid pit (x=6880..7220, y=1500)
+  { x: 6888, y: 1478, w: 324, h: 12, oneWay: true, kind: 'rope_bridge', sag: 14 },
 
-  // === BIOME 4: SANCTUM OF THE NIGHTBORNE (Tactical Boss Arena Platforms) ===
-  // Left, Center-High, and Right floating obsidian-purple ledges (easy jump over Void Shockwaves!)
-  { x: 7680, y: 778, w: 156, oneWay: true, kind: 'sanctum_ledge' },
-  { x: 7960, y: 716, w: 168, oneWay: true, kind: 'sanctum_ledge' },
-  { x: 8250, y: 778, w: 156, oneWay: true, kind: 'sanctum_ledge' },
+  // Stepping stones over Flooded Acid Cistern (x=6900..7420, y=1940)
+  { x: 6960, y: 1898, w: 110, h: 14, oneWay: true, kind: 'stone_ledge' },
+  { x: 7130, y: 1868, w: 110, h: 14, oneWay: true, kind: 'stone_ledge' },
+  { x: 7290, y: 1898, w: 100, h: 14, oneWay: true, kind: 'stone_ledge' },
+
+  // Obsidian Chasm tactical balconies (Main Spine)
+  { x: 9740, y: 912, w: 230, h: 14, oneWay: true, kind: 'obsidian_bridge' },
+  { x: 10480, y: 890, w: 250, h: 14, oneWay: true, kind: 'obsidian_bridge' },
+
+  // Hanging bridge over Deep Magma Veins lava pit (x=10760..11120, y=1500)
+  { x: 10768, y: 1476, w: 344, h: 12, oneWay: true, kind: 'rope_bridge', sag: 15 },
+
+  // Stepping pillars over Subterranean Forge molten basin (x=10640..11160, y=1940)
+  { x: 10700, y: 1896, w: 112, h: 14, oneWay: true, kind: 'obsidian_bridge' },
+  { x: 10870, y: 1866, w: 112, h: 14, oneWay: true, kind: 'obsidian_bridge' },
+  { x: 11030, y: 1896, w: 104, h: 14, oneWay: true, kind: 'obsidian_bridge' },
+
+  // NightBorne Sanctum Boss Arena elevated dodge ledges (cleanly spaced above floor y=1080)
+  { x: 12300, y: 952, w: 164, h: 14, oneWay: true, kind: 'sanctum_ledge' },
+  { x: 12640, y: 924, w: 164, h: 14, oneWay: true, kind: 'sanctum_ledge' },
+  { x: 12960, y: 952, w: 164, h: 14, oneWay: true, kind: 'sanctum_ledge' },
 ];
 
-// =========================================================================
-// CLIMBABLE IRON CHAINS & STONE LADDERS
-// =========================================================================
+// ---------------------------------------------------------------------------
+// SMOOTH CARVED STAIRCASES & RAMPS
+// ---------------------------------------------------------------------------
+export const DUNGEON_SLOPES: DungeonSlope[] = [
+  // Entry smooth descent stairs from Bridge -> Shattered Ramparts Spine
+  { x1: 1676, y1: 280, x2: 1814, y2: 460, kind: 'stone_stairs', oneWay: true },
+  { x1: 2016, y1: 460, x2: 2144, y2: 640, kind: 'stone_stairs', oneWay: true },
+  { x1: 2320, y1: 640, x2: 2490, y2: 1040, kind: 'wood_ramp', oneWay: true },
+  // Gentle step-down into NightBorne's Sanctum (1040 -> 1080)
+  { x1: 12040, y1: 1040, x2: 12150, y2: 1080, kind: 'obsidian_stairs', oneWay: true },
+];
+
+// ---------------------------------------------------------------------------
+// CLIMBABLE IRON CHAINS & LADDERS (100% centered inside wide verified openings!)
+// ---------------------------------------------------------------------------
 export const DUNGEON_CLIMBABLES: Climbable[] = [
-  // Bridge Gorge escape chain (connects undercroft cleanly back to bridge deck)
-  { x: 1472, y: 282, h: 194, kind: 'chain' },
-  // Ramparts courtyard <-> upper bell-tower, watchtower & lower deep crypt
-  { x: 2260, y: 170, h: 350, kind: 'chain' },
-  { x: 2260, y: 520, h: 240, kind: 'ladder' },
-  { x: 2210, y: 760, h: 136, kind: 'chain' },
-  { x: 2870, y: 252, h: 268, kind: 'chain' },
-  { x: 2870, y: 520, h: 240, kind: 'ladder' },
-  // Toxic Catacombs chains & ladders (connecting Upper Aqueduct, Mid Sewers & East Sump)
-  { x: 3390, y: 680, h: 430, kind: 'chain' },
-  { x: 3774, y: 416, h: 524, kind: 'chain' },
-  { x: 4040, y: 540, h: 200, kind: 'ladder' },
-  { x: 4254, y: 410, h: 630, kind: 'chain' },
-  { x: 4610, y: 560, h: 320, kind: 'chain' },
-  { x: 4840, y: 560, h: 180, kind: 'ladder' },
-  { x: 4930, y: 740, h: 280, kind: 'chain' },
-  // Magma Forge & Obsidian Halls chains (connecting Upper Rafters, Mid Halls & Lower Magma Tunnel)
-  { x: 5460, y: 920, h: 165, kind: 'chain' },
-  { x: 5790, y: 560, h: 360, kind: 'chain' },
-  { x: 6010, y: 780, h: 180, kind: 'ladder' },
-  { x: 6490, y: 520, h: 400, kind: 'chain' },
-  { x: 6365, y: 920, h: 165, kind: 'ladder' },
-  { x: 6780, y: 780, h: 180, kind: 'chain' },
-  { x: 7130, y: 560, h: 260, kind: 'chain' },
+  // Ramparts
+  { x: 2785, y: 584, h: 450, kind: 'chain' },
+  { x: 3440, y: 284, h: 330, kind: 'ladder' },
+  { x: 4230, y: 584, h: 450, kind: 'chain' },
+  { x: 3150, y: 1004, h: 490, kind: 'chain' },
+  { x: 4285, y: 1004, h: 490, kind: 'chain' },
+
+  // Catacombs
+  { x: 5030, y: 584, h: 450, kind: 'chain' },
+  { x: 6225, y: 284, h: 330, kind: 'ladder' },
+  { x: 7630, y: 584, h: 450, kind: 'chain' },
+  { x: 5460, y: 1004, h: 490, kind: 'chain' },
+  { x: 6480, y: 1464, h: 470, kind: 'chain' },
+  // Full 2-story continuous return chain in Catacombs East Shaft!
+  { x: 7970, y: 1004, h: 930, kind: 'chain' },
+
+  // Forge
+  { x: 8950, y: 584, h: 450, kind: 'chain' },
+  { x: 10065, y: 284, h: 330, kind: 'ladder' },
+  { x: 11370, y: 584, h: 450, kind: 'chain' },
+  { x: 9360, y: 1004, h: 490, kind: 'chain' },
+  { x: 10320, y: 1464, h: 470, kind: 'chain' },
+  // Full 2-story continuous return chain in Forge East Shaft!
+  { x: 11630, y: 1004, h: 930, kind: 'chain' },
 ];
 
-// =========================================================================
-// MOVING CHAIN ELEVATORS
-// =========================================================================
+// ---------------------------------------------------------------------------
+// COUNTERWEIGHT ELEVATORS
+// ---------------------------------------------------------------------------
 export const DUNGEON_ELEVATORS: ElevatorSpec[] = [
   {
-    id: 'catacombs_elevator',
-    x: 4436,
-    w: 84,
-    minY: 572,
-    maxY: 1032,
-    speed: 60,
-    startY: 760,
-    dir: 1,
-  },
-  {
-    id: 'forge_elevator',
-    x: 6164,
-    w: 84,
-    minY: 626,
-    maxY: 932,
-    speed: 58,
-    startY: 780,
+    id: 'elev_catacombs_east',
+    x: 7874,
+    w: 74,
+    minY: 1044,
+    maxY: 1496,
+    startY: 1496,
+    speed: 112,
     dir: -1,
   },
+  {
+    id: 'elev_forge_east',
+    x: 11534,
+    w: 74,
+    minY: 1044,
+    maxY: 1496,
+    startY: 1044,
+    speed: 118,
+    dir: 1,
+  },
 ];
 
-// =========================================================================
-// ENVIRONMENTAL HAZARD POOLS (ACTIVE POISON SLUDGE & LAVA / MAGMA PITS!)
-// =========================================================================
+// ---------------------------------------------------------------------------
+// ENVIRONMENTAL HAZARD POOLS (Deep Toxic Acid & Molten Lava Basins)
+// ---------------------------------------------------------------------------
 export const DUNGEON_HAZARD_POOLS: HazardPool[] = [
-  // Toxic Catacombs bubbling neon-green Poison Sludge basins
-  { x: 3420, y: 1136, w: 800, h: 74, kind: 'poison' },
-  { x: 4464, y: 1136, w: 412, h: 74, kind: 'poison' },
-
-  // Magma Forge & Obsidian Halls glowing Lava / Magma pits
-  { x: 5760, y: 1180, w: 140, h: 120, kind: 'lava' },
-  { x: 6120, y: 1180, w: 140, h: 120, kind: 'lava' },
-  { x: 6660, y: 1180, w: 140, h: 120, kind: 'lava' },
-  { x: 6964, y: 1180, w: 212, h: 120, kind: 'lava' },
+  { x: 6884, y: 1528, w: 332, h: 28, kind: 'poison' },
+  { x: 6904, y: 1978, w: 512, h: 34, kind: 'poison' },
+  { x: 10764, y: 1528, w: 352, h: 28, kind: 'lava' },
+  { x: 10644, y: 1978, w: 512, h: 34, kind: 'lava' },
 ];
 
-// =========================================================================
-// ENEMY SPAWNS — ALL 11 ENEMY TYPES THOUGHTFULLY DISTRIBUTED ACROSS ZONE 2
-// =========================================================================
+// No free refill shrines — survival relies on rare Blood Relics + smart combat!
+export const DUNGEON_SHRINES: RestShrine[] = [];
+
+// ---------------------------------------------------------------------------
+// 12 EXPLORATION LOOT CHESTS (Escalating Tier I -> IV across all branches!)
+// ---------------------------------------------------------------------------
+export const DUNGEON_CHESTS: LootChestSpec[] = [
+  // Ramparts (Tier I -> II)
+  { id: 'chest_ramparts_spine', x: 3560, y: 1040, tier: 1, biome: 'ramparts', preferShieldChance: 0.35 },
+  { id: 'chest_watchtower_attic', x: 3820, y: 320, tier: 2, biome: 'ramparts', preferShieldChance: 0.4 },
+  { id: 'chest_undercroft_crypt', x: 3680, y: 1500, tier: 2, biome: 'ramparts', preferShieldChance: 0.35 },
+
+  // Catacombs (Tier II -> III)
+  { id: 'chest_pillared_hall', x: 6760, y: 1040, tier: 2, biome: 'catacombs', preferShieldChance: 0.32 },
+  { id: 'chest_bell_tower_attic', x: 6920, y: 320, tier: 3, biome: 'catacombs', preferShieldChance: 0.38 },
+  { id: 'chest_toxic_sewers', x: 5980, y: 1500, tier: 2, biome: 'catacombs', preferShieldChance: 0.35 },
+  { id: 'chest_sunken_ossuary', x: 5820, y: 1940, tier: 3, biome: 'catacombs', preferShieldChance: 0.32 },
+
+  // Magma Forge & Obsidian Chasm (Tier III -> IV)
+  { id: 'chest_obsidian_chasm', x: 10180, y: 1040, tier: 3, biome: 'forge', preferShieldChance: 0.35 },
+  { id: 'chest_sniper_battlements', x: 9420, y: 620, tier: 3, biome: 'forge', preferShieldChance: 0.3 },
+  { id: 'chest_secret_gallery', x: 10840, y: 320, tier: 4, biome: 'forge', preferShieldChance: 0.35 },
+  { id: 'chest_subterranean_vault', x: 9740, y: 1940, tier: 4, biome: 'forge', preferShieldChance: 0.4 },
+  { id: 'chest_sanctum_antechamber', x: 11920, y: 1040, tier: 4, biome: 'forge', preferShieldChance: 0.35 },
+];
+
+// ---------------------------------------------------------------------------
+// RARE ONE-TIME BLOOD RELIC HEAL PICKUPS (4–5 randomly spawned per run)
+// ---------------------------------------------------------------------------
+export const RARE_HEAL_PICKUP_CANDIDATES: RareHealPickupSpot[] = [
+  { id: 'relic_watchtower_west', x: 3060, y: 320, biome: 'ramparts', hintEn: 'Watchtower Attic', hintAr: 'عليّة برج المراقبة' },
+  { id: 'relic_undercroft', x: 3420, y: 1500, biome: 'ramparts', hintEn: 'Undercroft Crypt', hintAr: 'السرداب السفلي' },
+  { id: 'relic_bell_attic', x: 5840, y: 320, biome: 'catacombs', hintEn: 'Bell-Tower Attic', hintAr: 'عليّة برج الجرس' },
+  { id: 'relic_rafters_east', x: 7160, y: 620, biome: 'catacombs', hintEn: 'Hanging Rafters', hintAr: 'العوارض المعلقة' },
+  { id: 'relic_acid_ossuary', x: 7620, y: 1940, biome: 'catacombs', hintEn: 'Sunken Ossuary', hintAr: 'مدفن العظام الغارق' },
+  { id: 'relic_secret_gallery', x: 9680, y: 320, biome: 'forge', hintEn: 'Secret Gallery', hintAr: 'الرواق السري' },
+  { id: 'relic_magma_veins', x: 9840, y: 1500, biome: 'forge', hintEn: 'Deep Magma Veins', hintAr: 'عروق الحمم' },
+  { id: 'relic_forge_vault', x: 11340, y: 1940, biome: 'forge', hintEn: 'Forge Vault', hintAr: 'قبو المسبك' },
+  { id: 'relic_sanctum_gate', x: 11840, y: 1040, biome: 'forge', hintEn: 'Gate of NightBorne', hintAr: 'بوابة نايتبورن' },
+];
+
+export function pickRandomRarePickups(count = 5): ActiveRarePickup[] {
+  const pool = [...RARE_HEAL_PICKUP_CANDIDATES];
+  const ramparts = pool.filter((p) => p.biome === 'ramparts');
+  const catacombs = pool.filter((p) => p.biome === 'catacombs');
+  const forge = pool.filter((p) => p.biome === 'forge');
+  const chosen: RareHealPickupSpot[] = [];
+
+  const takeRandom = (arr: RareHealPickupSpot[]) => {
+    if (arr.length === 0) return;
+    const idx = Math.floor(Math.random() * arr.length);
+    const picked = arr.splice(idx, 1)[0];
+    if (picked) chosen.push(picked);
+  };
+
+  takeRandom(ramparts);
+  takeRandom(catacombs);
+  takeRandom(catacombs);
+  takeRandom(forge);
+  takeRandom(forge);
+
+  const rest = [...ramparts, ...catacombs, ...forge];
+  while (chosen.length < count && rest.length > 0) {
+    takeRandom(rest);
+  }
+  return chosen.slice(0, count).map((p) => ({ ...p, collected: false }));
+}
+
+// ---------------------------------------------------------------------------
+// 52 SMART ENEMIES GROUPED INTO 16 TACTICAL SQUADS (squadId -> drops Tier I..IV Loot!)
+// Gentle opening -> escalating population across Upper, Main, and Lower labyrinth branches
+// ---------------------------------------------------------------------------
 export const DUNGEON_ENEMY_SPAWNS: EnemySpawn[] = [
-  // --- BIOME 1: SHATTERED RAMPARTS (Starter Skirmishes: Skeletons, Goblins, OcO Knights, Archers) ---
-  { id: 'ramp_skel_1', kind: 'mcf_skeleton', x: 2310, footY: 520, patrolMinX: 2230, patrolMaxX: 2430, facing: -1 },
-  { id: 'ramp_gob_1', kind: 'mcf_goblin', x: 2560, footY: 520, patrolMinX: 2450, patrolMaxX: 2700, facing: -1 },
-  { id: 'ramp_knight_1', kind: 'oco_knight', x: 2820, footY: 520, patrolMinX: 2710, patrolMaxX: 2920, facing: -1 },
-  { id: 'ramp_archer_1', kind: 'oco_archer', x: 2630, footY: 380, patrolMinX: 2550, patrolMaxX: 2700, facing: -1 },
-  { id: 'ramp_gob_2', kind: 'mcf_goblin', x: 2840, footY: 252, patrolMinX: 2755, patrolMaxX: 2960, facing: -1 },
-  { id: 'ramp_skel_2', kind: 'mcf_skeleton', x: 2520, footY: 760, patrolMinX: 2260, patrolMaxX: 2860, facing: -1 },
-  { id: 'ramp_knight_2', kind: 'oco_knight', x: 2740, footY: 760, patrolMinX: 2580, patrolMaxX: 2930, facing: -1 },
+  // === SQUAD 1: Shattered Ramparts Warm-Up (Main Spine, Tier I) — gentle 3-enemy opener ===
+  { id: 'e_r1_1', kind: 'mcf_skeleton', x: 2560, footY: 1040, patrolMinX: 2440, patrolMaxX: 2660, biome: 'ramparts', squadId: 'sq_ramparts_intro', lootTier: 1 },
+  { id: 'e_r1_2', kind: 'mcf_goblin', x: 2940, footY: 1040, patrolMinX: 2890, patrolMaxX: 3020, biome: 'ramparts', squadId: 'sq_ramparts_intro', lootTier: 1 },
+  { id: 'e_r1_3', kind: 'slime', x: 3380, footY: 1040, patrolMinX: 3290, patrolMaxX: 3500, biome: 'ramparts', squadId: 'sq_ramparts_intro', lootTier: 1 },
 
-  // --- BIOME 2: TOXIC CATACOMBS (Slimes, Mushrooms, Flying Eyes, Skeletons, Elevated Archers) ---
-  { id: 'cat_slime_1', kind: 'slime', x: 3300, footY: 680, patrolMinX: 3210, patrolMaxX: 3400, facing: -1 },
-  { id: 'cat_eye_1', kind: 'mcf_flying_eye', x: 3590, footY: 620, patrolMinX: 3440, patrolMaxX: 3760, facing: -1 },
-  { id: 'cat_mush_1', kind: 'mcf_mushroom', x: 3890, footY: 940, patrolMinX: 3780, patrolMaxX: 4015, facing: -1 },
-  { id: 'cat_slime_2', kind: 'slime', x: 4090, footY: 740, patrolMinX: 3940, patrolMaxX: 4250, facing: -1 },
-  { id: 'cat_archer_1', kind: 'oco_archer', x: 4160, footY: 540, patrolMinX: 3990, patrolMaxX: 4320, facing: -1 },
-  { id: 'cat_skel_1', kind: 'mcf_skeleton', x: 4040, footY: 540, patrolMinX: 3970, patrolMaxX: 4220, facing: -1 },
-  { id: 'cat_eye_2', kind: 'mcf_flying_eye', x: 4140, footY: 890, patrolMinX: 3980, patrolMaxX: 4320, facing: -1 },
-  { id: 'cat_mush_2', kind: 'mcf_mushroom', x: 4340, footY: 1040, patrolMinX: 4240, patrolMaxX: 4445, facing: -1 },
-  { id: 'cat_slime_3', kind: 'slime', x: 4290, footY: 1040, patrolMinX: 4235, patrolMaxX: 4435, facing: -1 },
-  { id: 'cat_archer_2', kind: 'oco_archer', x: 4720, footY: 560, patrolMinX: 4580, patrolMaxX: 4820, facing: -1 },
-  { id: 'cat_eye_3', kind: 'mcf_flying_eye', x: 4650, footY: 790, patrolMinX: 4490, patrolMaxX: 4830, facing: -1 },
-  { id: 'cat_mush_3', kind: 'mcf_mushroom', x: 4590, footY: 740, patrolMinX: 4530, patrolMaxX: 4650, facing: -1 },
+  // === SQUAD 2: East Ramparts Garrison (Main Spine, Tier I) ===
+  { id: 'e_r2_1', kind: 'mcf_skeleton', x: 3740, footY: 1040, patrolMinX: 3600, patrolMaxX: 3900, biome: 'ramparts', squadId: 'sq_ramparts_east', lootTier: 1 },
+  { id: 'e_r2_2', kind: 'oco_archer', x: 3980, footY: 1040, patrolMinX: 3860, patrolMaxX: 4120, biome: 'ramparts', squadId: 'sq_ramparts_east', lootTier: 1 },
+  { id: 'e_r2_3', kind: 'oco_knight', x: 4440, footY: 1040, patrolMinX: 4400, patrolMaxX: 4680, biome: 'ramparts', squadId: 'sq_ramparts_east', lootTier: 1 },
 
-  // --- BIOME 3: MAGMA FORGE & OBSIDIAN HALLS (Archers, Necromancers, Paladins, Boss Knight, King) ---
-  { id: 'forge_gob_1', kind: 'mcf_goblin', x: 5540, footY: 920, patrolMinX: 5435, patrolMaxX: 5730, facing: -1 },
-  { id: 'forge_knight_1', kind: 'oco_knight', x: 5680, footY: 920, patrolMinX: 5450, patrolMaxX: 5740, facing: -1 },
-  { id: 'forge_archer_1', kind: 'oco_archer', x: 5910, footY: 780, patrolMinX: 5780, patrolMaxX: 6015, facing: -1 },
-  { id: 'forge_necro_1', kind: 'oco_necromancer', x: 5990, footY: 780, patrolMinX: 5790, patrolMaxX: 6025, facing: -1 },
-  { id: 'forge_paladin_1', kind: 'oco_paladin', x: 6010, footY: 960, patrolMinX: 5920, patrolMaxX: 6100, facing: -1 },
-  { id: 'forge_eye_1', kind: 'mcf_flying_eye', x: 6180, footY: 810, patrolMinX: 6040, patrolMaxX: 6320, facing: -1 },
-  { id: 'forge_boss_knight', kind: 'oco_boss_knight', x: 6450, footY: 920, patrolMinX: 6285, patrolMaxX: 6635, facing: -1 },
-  { id: 'forge_necro_2', kind: 'oco_necromancer', x: 6680, footY: 780, patrolMinX: 6540, patrolMaxX: 6800, facing: -1 },
-  { id: 'forge_archer_2', kind: 'oco_archer', x: 6760, footY: 780, patrolMinX: 6550, patrolMaxX: 6805, facing: -1 },
-  { id: 'forge_paladin_2', kind: 'oco_paladin', x: 6880, footY: 960, patrolMinX: 6815, patrolMaxX: 6945, facing: -1 },
-  { id: 'forge_king', kind: 'oco_king', x: 7245, footY: 820, patrolMinX: 7190, patrolMaxX: 7300, facing: -1 },
+  // === SQUAD 3: Watchtower Ramparts (Upper-1, Tier II) ===
+  { id: 'e_ru1_1', kind: 'mcf_goblin', x: 3040, footY: 620, patrolMinX: 2920, patrolMaxX: 3240, biome: 'ramparts', squadId: 'sq_watchtower', lootTier: 2 },
+  { id: 'e_ru1_2', kind: 'oco_archer', x: 3680, footY: 620, patrolMinX: 3560, patrolMaxX: 3900, biome: 'ramparts', squadId: 'sq_watchtower', lootTier: 2 },
+  { id: 'e_ru1_3', kind: 'mcf_flying_eye', x: 3880, footY: 490, patrolMinX: 3580, patrolMaxX: 4080, biome: 'ramparts', squadId: 'sq_watchtower', lootTier: 2 },
 
-  // --- EXTRA GUARDS ON NEW UPPER & LOWER BRANCHES ---
-  { id: 'ramp_upper_archer', kind: 'oco_archer', x: 2350, footY: 170, patrolMinX: 2235, patrolMaxX: 2420, facing: -1 },
-  { id: 'ramp_crypt_knight', kind: 'oco_knight', x: 2090, footY: 896, patrolMinX: 1885, patrolMaxX: 2225, facing: 1 },
-  { id: 'cat_upper_necro', kind: 'oco_necromancer', x: 4240, footY: 410, patrolMinX: 4155, patrolMaxX: 4345, facing: -1 },
-  { id: 'cat_sump_mush', kind: 'mcf_mushroom', x: 5000, footY: 1020, patrolMinX: 4900, patrolMaxX: 5130, facing: -1 },
-  { id: 'forge_upper_paladin', kind: 'oco_paladin', x: 6460, footY: 520, patrolMinX: 6350, patrolMaxX: 6550, facing: -1 },
-  { id: 'forge_lower_skel', kind: 'mcf_skeleton', x: 6470, footY: 1085, patrolMinX: 6340, patrolMaxX: 6620, facing: -1 },
+  // === SQUAD 4: Watchtower Attic Guard (Upper-2, Tier II) ===
+  { id: 'e_ru2_1', kind: 'oco_knight', x: 3180, footY: 320, patrolMinX: 3020, patrolMaxX: 3320, biome: 'ramparts', squadId: 'sq_watchtower_attic', lootTier: 2 },
+  { id: 'e_ru2_2', kind: 'oco_archer', x: 3700, footY: 320, patrolMinX: 3580, patrolMaxX: 3960, biome: 'ramparts', squadId: 'sq_watchtower_attic', lootTier: 2 },
+
+  // === SQUAD 5: Undercroft Crypt (Lower-1, Tier II) ===
+  { id: 'e_rd1_1', kind: 'slime', x: 3020, footY: 1500, patrolMinX: 2880, patrolMaxX: 3240, biome: 'ramparts', squadId: 'sq_undercroft', lootTier: 2 },
+  { id: 'e_rd1_2', kind: 'mcf_mushroom', x: 3540, footY: 1500, patrolMinX: 3340, patrolMaxX: 3780, biome: 'ramparts', squadId: 'sq_undercroft', lootTier: 2 },
+  { id: 'e_rd1_3', kind: 'mcf_skeleton', x: 3960, footY: 1500, patrolMinX: 3800, patrolMaxX: 4160, biome: 'ramparts', squadId: 'sq_undercroft', lootTier: 2 },
+
+  // === SQUAD 6: Grand Pillared Hall West (Main Spine, Tier II) ===
+  { id: 'e_c1_1', kind: 'mcf_goblin', x: 4780, footY: 1040, patrolMinX: 4620, patrolMaxX: 4960, biome: 'catacombs', squadId: 'sq_catacombs_west', lootTier: 2 },
+  { id: 'e_c1_2', kind: 'mcf_mushroom', x: 5180, footY: 1040, patrolMinX: 5000, patrolMaxX: 5320, biome: 'catacombs', squadId: 'sq_catacombs_west', lootTier: 2 },
+  { id: 'e_c1_3', kind: 'oco_archer', x: 5760, footY: 1040, patrolMinX: 5620, patrolMaxX: 5980, biome: 'catacombs', squadId: 'sq_catacombs_west', lootTier: 2 },
+
+  // === SQUAD 7: Grand Pillared Hall East (Main Spine, Tier II) ===
+  { id: 'e_c2_1', kind: 'oco_knight', x: 6260, footY: 1040, patrolMinX: 6040, patrolMaxX: 6520, biome: 'catacombs', squadId: 'sq_catacombs_east', lootTier: 2 },
+  { id: 'e_c2_2', kind: 'oco_necromancer', x: 6960, footY: 1040, patrolMinX: 6760, patrolMaxX: 7220, biome: 'catacombs', squadId: 'sq_catacombs_east', lootTier: 2 },
+  { id: 'e_c2_3', kind: 'mcf_flying_eye', x: 6620, footY: 820, patrolMinX: 6280, patrolMaxX: 7020, biome: 'catacombs', squadId: 'sq_catacombs_east', lootTier: 2 },
+  { id: 'e_c2_4', kind: 'mcf_skeleton', x: 7420, footY: 1040, patrolMinX: 7260, patrolMaxX: 7740, biome: 'catacombs', squadId: 'sq_catacombs_east', lootTier: 2 },
+
+  // === SQUAD 8: Upper Hanging Rafters (Upper-1, Tier III) ===
+  { id: 'e_cu1_1', kind: 'mcf_flying_eye', x: 5380, footY: 490, patrolMinX: 5180, patrolMaxX: 5660, biome: 'catacombs', squadId: 'sq_hanging_rafters', lootTier: 3 },
+  { id: 'e_cu1_2', kind: 'oco_archer', x: 5640, footY: 620, patrolMinX: 5400, patrolMaxX: 5940, biome: 'catacombs', squadId: 'sq_hanging_rafters', lootTier: 3 },
+  { id: 'e_cu1_3', kind: 'oco_knight', x: 6580, footY: 620, patrolMinX: 6360, patrolMaxX: 6880, biome: 'catacombs', squadId: 'sq_hanging_rafters', lootTier: 3 },
+  { id: 'e_cu1_4', kind: 'oco_necromancer', x: 7180, footY: 620, patrolMinX: 6940, patrolMaxX: 7460, biome: 'catacombs', squadId: 'sq_hanging_rafters', lootTier: 3 },
+
+  // === SQUAD 9: Crumbling Bell-Tower Attic (Upper-2, Tier III) ===
+  { id: 'e_cu2_1', kind: 'oco_paladin', x: 6540, footY: 320, patrolMinX: 6360, patrolMaxX: 6860, biome: 'catacombs', squadId: 'sq_bell_tower', lootTier: 3 },
+  { id: 'e_cu2_2', kind: 'mcf_flying_eye', x: 6780, footY: 205, patrolMinX: 6420, patrolMaxX: 7120, biome: 'catacombs', squadId: 'sq_bell_tower', lootTier: 3 },
+  { id: 'e_cu2_3', kind: 'oco_archer', x: 5920, footY: 320, patrolMinX: 5720, patrolMaxX: 6080, biome: 'catacombs', squadId: 'sq_bell_tower', lootTier: 3 },
+
+  // === SQUAD 10: Deep Toxic Sewers (Lower-1, Tier II) ===
+  { id: 'e_cd1_1', kind: 'slime', x: 5680, footY: 1500, patrolMinX: 5480, patrolMaxX: 5920, biome: 'catacombs', squadId: 'sq_toxic_sewers', lootTier: 2 },
+  { id: 'e_cd1_2', kind: 'mcf_mushroom', x: 6160, footY: 1500, patrolMinX: 5960, patrolMaxX: 6340, biome: 'catacombs', squadId: 'sq_toxic_sewers', lootTier: 2 },
+  { id: 'e_cd1_3', kind: 'slime', x: 6720, footY: 1500, patrolMinX: 6620, patrolMaxX: 6850, biome: 'catacombs', squadId: 'sq_toxic_sewers', lootTier: 2 },
+  { id: 'e_cd1_4', kind: 'oco_necromancer', x: 7460, footY: 1500, patrolMinX: 7260, patrolMaxX: 7740, biome: 'catacombs', squadId: 'sq_toxic_sewers', lootTier: 2 },
+
+  // === SQUAD 11: Sunken Ossuary & Acid Cisterns (Lower-2, Tier III) ===
+  { id: 'e_cd2_1', kind: 'mcf_skeleton', x: 6020, footY: 1940, patrolMinX: 5700, patrolMaxX: 6300, biome: 'catacombs', squadId: 'sq_sunken_ossuary', lootTier: 3 },
+  { id: 'e_cd2_2', kind: 'oco_boss_knight', x: 6680, footY: 1940, patrolMinX: 6520, patrolMaxX: 6860, biome: 'catacombs', squadId: 'sq_sunken_ossuary', lootTier: 3 },
+  { id: 'e_cd2_3', kind: 'mcf_flying_eye', x: 7160, footY: 1740, patrolMinX: 6820, patrolMaxX: 7500, biome: 'catacombs', squadId: 'sq_sunken_ossuary', lootTier: 3 },
+  { id: 'e_cd2_4', kind: 'mcf_mushroom', x: 7640, footY: 1940, patrolMinX: 7460, patrolMaxX: 7840, biome: 'catacombs', squadId: 'sq_sunken_ossuary', lootTier: 3 },
+
+  // === SQUAD 12: Obsidian Chasm Bridge West (Main Spine, Tier III) ===
+  { id: 'e_f1_1', kind: 'oco_knight', x: 8660, footY: 1040, patrolMinX: 8480, patrolMaxX: 8920, biome: 'forge', squadId: 'sq_forge_west', lootTier: 3 },
+  { id: 'e_f1_2', kind: 'oco_archer', x: 9080, footY: 1040, patrolMinX: 8940, patrolMaxX: 9220, biome: 'forge', squadId: 'sq_forge_west', lootTier: 3 },
+  { id: 'e_f1_3', kind: 'oco_paladin', x: 9740, footY: 1040, patrolMinX: 9520, patrolMaxX: 10020, biome: 'forge', squadId: 'sq_forge_west', lootTier: 3 },
+
+  // === SQUAD 13: Gate of NightBorne Vanguard (Main Spine, Tier IV) ===
+  { id: 'e_f2_1', kind: 'oco_necromancer', x: 10440, footY: 1040, patrolMinX: 10220, patrolMaxX: 10720, biome: 'forge', squadId: 'sq_forge_vanguard', lootTier: 4 },
+  { id: 'e_f2_2', kind: 'oco_boss_knight', x: 10940, footY: 1040, patrolMinX: 10740, patrolMaxX: 11220, biome: 'forge', squadId: 'sq_forge_vanguard', lootTier: 4 },
+  { id: 'e_f2_3', kind: 'mcf_flying_eye', x: 11120, footY: 840, patrolMinX: 10780, patrolMaxX: 11440, biome: 'forge', squadId: 'sq_forge_vanguard', lootTier: 4 },
+  { id: 'e_f2_4', kind: 'oco_king', x: 11840, footY: 1040, patrolMinX: 11720, patrolMaxX: 12020, biome: 'forge', squadId: 'sq_forge_vanguard', lootTier: 4 },
+
+  // === SQUAD 14: High Sniper Battlements (Upper-1, Tier III) ===
+  { id: 'e_fu1_1', kind: 'oco_archer', x: 9260, footY: 620, patrolMinX: 9100, patrolMaxX: 9560, biome: 'forge', squadId: 'sq_sniper_battlements', lootTier: 3 },
+  { id: 'e_fu1_2', kind: 'oco_knight', x: 9720, footY: 620, patrolMinX: 9520, patrolMaxX: 9960, biome: 'forge', squadId: 'sq_sniper_battlements', lootTier: 3 },
+  { id: 'e_fu1_3', kind: 'oco_archer', x: 10480, footY: 620, patrolMinX: 10240, patrolMaxX: 10780, biome: 'forge', squadId: 'sq_sniper_battlements', lootTier: 3 },
+  { id: 'e_fu1_4', kind: 'oco_paladin', x: 10960, footY: 620, patrolMinX: 10760, patrolMaxX: 11220, biome: 'forge', squadId: 'sq_sniper_battlements', lootTier: 3 },
+
+  // === SQUAD 15: Secret Treasure Gallery (Upper-2, Tier IV) ===
+  { id: 'e_fu2_1', kind: 'oco_boss_knight', x: 10440, footY: 320, patrolMinX: 10200, patrolMaxX: 10740, biome: 'forge', squadId: 'sq_secret_gallery', lootTier: 4 },
+  { id: 'e_fu2_2', kind: 'oco_necromancer', x: 10940, footY: 320, patrolMinX: 10740, patrolMaxX: 11100, biome: 'forge', squadId: 'sq_secret_gallery', lootTier: 4 },
+
+  // === SQUAD 16: Deep Magma Veins & Subterranean Forge Vault (Lower-1 & Lower-2, Tier IV) ===
+  { id: 'e_fd1_1', kind: 'mcf_goblin', x: 9640, footY: 1500, patrolMinX: 9480, patrolMaxX: 9900, biome: 'forge', squadId: 'sq_magma_veins', lootTier: 3 },
+  { id: 'e_fd1_2', kind: 'oco_paladin', x: 10040, footY: 1500, patrolMinX: 9840, patrolMaxX: 10180, biome: 'forge', squadId: 'sq_magma_veins', lootTier: 3 },
+  { id: 'e_fd1_3', kind: 'oco_knight', x: 11300, footY: 1500, patrolMinX: 11160, patrolMaxX: 11500, biome: 'forge', squadId: 'sq_magma_veins', lootTier: 3 },
+  { id: 'e_fd2_1', kind: 'oco_king', x: 10020, footY: 1940, patrolMinX: 9640, patrolMaxX: 10240, biome: 'forge', squadId: 'sq_forge_vault', lootTier: 4 },
+  { id: 'e_fd2_2', kind: 'oco_boss_knight', x: 10480, footY: 1940, patrolMinX: 10300, patrolMaxX: 10620, biome: 'forge', squadId: 'sq_forge_vault', lootTier: 4 },
+  { id: 'e_fd2_3', kind: 'oco_necromancer', x: 11340, footY: 1940, patrolMinX: 11180, patrolMaxX: 11520, biome: 'forge', squadId: 'sq_forge_vault', lootTier: 4 },
 ];
 
-// =========================================================================
-// BACKGROUND GOTHIC VAULTS & BIOME WALLS
-// =========================================================================
-export const DUNGEON_BG_ARCHES: BgVaultArch[] = [
-  // Biome 1: Shattered Ramparts (expanded upward & downward for new branches)
-  { x: 1648, y: 140, w: 640, h: 760, variant: 'crypt' },
-  { x: 2288, y: 48, w: 760, h: 472, variant: 'aqueduct' },
-  { x: 2218, y: 520, w: 760, h: 260, variant: 'crypt' },
-  // Biome 2: Toxic Catacombs
-  { x: 3088, y: 224, w: 920, h: 616, variant: 'cathedral' },
-  { x: 3088, y: 840, w: 2076, h: 370, variant: 'cistern' },
-  { x: 4008, y: 224, w: 1172, h: 616, variant: 'cathedral' },
-  // Biome 3: Magma Forge & Obsidian Halls
-  { x: 5180, y: 312, w: 1100, h: 688, variant: 'obsidian' },
-  { x: 6280, y: 312, w: 1220, h: 688, variant: 'obsidian' },
-  { x: 5400, y: 988, w: 1820, h: 312, variant: 'obsidian' },
-  // Biome 4: Sanctum of the NightBorne
-  { x: 7500, y: 460, w: 1070, h: 410, variant: 'sanctum' },
-];
+// ---------------------------------------------------------------------------
+// ARCHITECTURAL BACKGROUND GOTHIC VAULT ARCHES (All Tiers!)
+// ---------------------------------------------------------------------------
+export const DUNGEON_BG_ARCHES: BgVaultArch[] = (() => {
+  const arches: BgVaultArch[] = [];
+  // Main Spine Grand Gothic Arches (y = 690..1040)
+  for (let x = 2480; x <= 11880; x += 420) {
+    arches.push({
+      x,
+      y: 700,
+      w: 230,
+      h: 340,
+      depth: x % 840 === 0 ? 1 : 2,
+      biome: getZone2BiomeAtX(x),
+    });
+  }
+  // Upper-1 Arches (y = 380..620)
+  for (let x = 2640; x <= 11340; x += 520) {
+    arches.push({
+      x,
+      y: 386,
+      w: 190,
+      h: 234,
+      depth: 2,
+      biome: getZone2BiomeAtX(x),
+    });
+  }
+  // Lower-1 Arches (y = 1160..1500)
+  for (let x = 2920; x <= 11520; x += 480) {
+    if ((x > 4420 && x < 5160) || (x > 8120 && x < 9060)) continue;
+    arches.push({
+      x,
+      y: 1170,
+      w: 220,
+      h: 330,
+      depth: 1,
+      biome: getZone2BiomeAtX(x),
+    });
+  }
+  // Lower-2 Deep Vault Arches (y = 1600..1940)
+  for (let x = 5640; x <= 7840; x += 440) {
+    arches.push({ x, y: 1610, w: 200, h: 330, depth: 2, biome: 'catacombs' });
+  }
+  for (let x = 9580; x <= 11500; x += 440) {
+    arches.push({ x, y: 1610, w: 200, h: 330, depth: 2, biome: 'forge' });
+  }
+  // Sanctum of NightBorne Grand Arches
+  for (let x = 12220; x <= 13060; x += 280) {
+    arches.push({ x, y: 710, w: 220, h: 370, depth: 1, biome: 'sanctum' });
+  }
+  return arches;
+})();
 
-// =========================================================================
-// ATMOSPHERIC DUNGEON PROPS, LANTERNS, PIPES, CAGES, RUNE PILLARS
-// =========================================================================
-export const DUNGEON_PROPS: DungeonProp[] = [
-  // Transition & Biome 1: Shattered Ramparts
-  { x: 1406, y: 252, kind: 'torch' },
-  { x: 1528, y: 254, kind: 'torch' },
-  { x: 1554, y: 438, kind: 'lantern_cyan' },
-  { x: 1686, y: 236, kind: 'lantern_cyan' },
-  { x: 1810, y: 236, kind: 'torch' },
-  { x: 1712, y: 140, kind: 'drip' },
-  { x: 1656, y: 144, kind: 'cobweb' },
-  { x: 2010, y: 334, kind: 'lantern_cyan' },
-  { x: 2150, y: 420, kind: 'torch' },
-  { x: 2310, y: 486, kind: 'torch' },
-  { x: 2440, y: 506, kind: 'barrels' },
-  { x: 2510, y: 468, kind: 'barred_window', w: 30, h: 38 },
-  { x: 2640, y: 486, kind: 'lantern_cyan' },
-  { x: 2810, y: 218, kind: 'torch' },
-  { x: 2880, y: 486, kind: 'torch' },
-  { x: 2400, y: 726, kind: 'lantern_cyan' },
-  { x: 2560, y: 710, kind: 'barred_window', w: 30, h: 38 },
-  { x: 2740, y: 746, kind: 'barrels' },
-  { x: 2830, y: 726, kind: 'torch' },
+// ---------------------------------------------------------------------------
+// ENVIRONMENTAL PROPS: Lanterns, Torches, Cages, Crates, Pipes, Spores, Lava Vents
+// ---------------------------------------------------------------------------
+export const DUNGEON_PROPS: DungeonProp[] = (() => {
+  const props: DungeonProp[] = [
+    // Entry overlook brazier & warm torches transitioning into cool cyan ramparts
+    { kind: 'overlook_brazier', x: 1528, y: 279 },
+    { kind: 'torch', x: 1460, y: 230 },
+    { kind: 'torch', x: 1620, y: 230 },
+    { kind: 'lantern_cyan', x: 1900, y: 370 },
+    { kind: 'lantern_cyan', x: 2240, y: 540 },
+    { kind: 'gothic_arch', x: 2520, y: 780, w: 64, h: 120 },
+    { kind: 'gothic_arch', x: 4680, y: 780, w: 64, h: 120 },
+    { kind: 'gothic_arch', x: 8620, y: 780, w: 64, h: 120 },
+    // Sanctum Arcane Rune Pillars
+    { kind: 'rune_pillar', x: 12280, y: 890, h: 190 },
+    { kind: 'rune_pillar', x: 12620, y: 890, h: 190 },
+    { kind: 'rune_pillar', x: 12960, y: 890, h: 190 },
+  ];
 
-  // Biome 2: Toxic Catacombs
-  { x: 3240, y: 642, kind: 'lantern_green' },
-  { x: 3320, y: 632, kind: 'barred_window', w: 28, h: 36 },
-  { x: 3440, y: 324, kind: 'cobweb' },
-  { x: 3560, y: 636, kind: 'lantern_green' },
-  { x: 3680, y: 780, kind: 'hanging_cage', h: 52 },
-  { x: 3820, y: 902, kind: 'lantern_green' },
-  { x: 3940, y: 926, kind: 'barrels' },
-  { x: 3520, y: 1094, kind: 'sewer_pipe', w: 96, h: 18 },
-  { x: 3680, y: 1120, kind: 'spores' },
-  { x: 4040, y: 500, kind: 'lantern_cyan' },
-  { x: 4160, y: 492, kind: 'barred_window', w: 32, h: 40 },
-  { x: 4280, y: 500, kind: 'lantern_green' },
-  { x: 4020, y: 702, kind: 'lantern_green' },
-  { x: 4180, y: 726, kind: 'barrels' },
-  { x: 4280, y: 1002, kind: 'lantern_green' },
-  { x: 4380, y: 1026, kind: 'spores' },
-  { x: 4540, y: 1094, kind: 'sewer_pipe', w: 96, h: 18 },
-  { x: 4640, y: 522, kind: 'lantern_cyan' },
-  { x: 4760, y: 514, kind: 'barred_window', w: 30, h: 38 },
-  { x: 4800, y: 770, kind: 'hanging_cage', h: 48 },
-  { x: 4920, y: 702, kind: 'lantern_cyan' },
-  { x: 5080, y: 702, kind: 'lantern_cyan' },
+  // Glowing guiding lanterns flanking EVERY wide vertical opening!
+  for (const op of DUNGEON_OPENINGS) {
+    const lanternKind: DungeonPropKind =
+      op.biome === 'ramparts'
+        ? 'lantern_cyan'
+        : op.biome === 'catacombs'
+          ? 'lantern_green'
+          : 'lantern_amber';
+    props.push({ kind: lanternKind, x: op.x - 14, y: op.y - 54 });
+    props.push({ kind: lanternKind, x: op.x + op.w + 14, y: op.y - 54 });
+    props.push({ kind: 'cobweb', x: op.x + 6, y: op.y + 44 });
+  }
 
-  // Biome 3: Magma Forge & Obsidian Halls
-  { x: 5300, y: 790, kind: 'torch' },
-  { x: 5470, y: 886, kind: 'torch' },
-  { x: 5580, y: 874, kind: 'barred_window', w: 30, h: 38 },
-  { x: 5680, y: 886, kind: 'lantern_amber' },
-  { x: 5830, y: 742, kind: 'torch' },
-  { x: 5960, y: 742, kind: 'lantern_amber' },
-  { x: 5990, y: 924, kind: 'torch' },
-  { x: 5820, y: 1152, kind: 'lava_vent' },
-  { x: 6180, y: 1152, kind: 'lava_vent' },
-  { x: 6320, y: 886, kind: 'torch' },
-  { x: 6440, y: 870, kind: 'barred_window', w: 32, h: 40 },
-  { x: 6560, y: 886, kind: 'lantern_amber' },
-  { x: 6610, y: 742, kind: 'lantern_purple' },
-  { x: 6750, y: 742, kind: 'torch' },
-  { x: 6720, y: 1152, kind: 'lava_vent' },
-  { x: 6880, y: 924, kind: 'lantern_amber' },
-  { x: 7040, y: 1152, kind: 'lava_vent' },
-  { x: 7220, y: 786, kind: 'torch' },
-  { x: 7410, y: 786, kind: 'lantern_purple' },
+  // Main Spine torches, barrels, barred iron windows
+  for (let x = 2580; x <= 11960; x += 380) {
+    const b = getZone2BiomeAtX(x);
+    props.push({
+      kind: b === 'ramparts' ? 'lantern_cyan' : b === 'catacombs' ? 'lantern_green' : 'torch',
+      x,
+      y: 940,
+    });
+    if (x % 760 === 0) {
+      props.push({ kind: 'barred_window', x: x + 120, y: 820 });
+    }
+    if (x % 1140 === 0) {
+      props.push({ kind: 'barrels', x: x - 48, y: 1040 });
+    }
+  }
 
-  // Biome 4: Sanctum of the NightBorne (Purple Gothic Boss Chamber)
-  { x: 7600, y: 860, h: 360, kind: 'rune_pillar' },
-  { x: 7840, y: 860, h: 360, kind: 'rune_pillar' },
-  { x: 8080, y: 860, h: 360, kind: 'rune_pillar' },
-  { x: 8320, y: 860, h: 360, kind: 'rune_pillar' },
-  { x: 8480, y: 860, h: 360, kind: 'rune_pillar' },
-  { x: 7660, y: 816, kind: 'lantern_purple' },
-  { x: 7900, y: 816, kind: 'lantern_purple' },
-  { x: 8140, y: 816, kind: 'lantern_purple' },
-  { x: 8380, y: 816, kind: 'lantern_purple' },
-  { x: 7740, y: 730, kind: 'lantern_purple' },
-  { x: 8040, y: 668, kind: 'lantern_purple' },
-  { x: 8320, y: 730, kind: 'lantern_purple' },
-];
+  // Upper-1 hanging cages & lanterns
+  for (let x = 2860; x <= 11460; x += 540) {
+    const b = getZone2BiomeAtX(x);
+    props.push({
+      kind: b === 'forge' ? 'lantern_amber' : 'lantern_cyan',
+      x,
+      y: 520,
+    });
+    if (x % 1080 === 0) {
+      props.push({ kind: 'hanging_cage', x: x + 140, y: 410 });
+    }
+  }
+
+  // Lower-1 Toxic Sewers pipes/spores & Magma lava vents
+  for (let x = 5240; x <= 7960; x += 380) {
+    props.push({ kind: 'sewer_pipe', x, y: 1240 });
+    props.push({ kind: 'spores', x: x + 90, y: 1470 });
+    props.push({ kind: 'drip', x: x + 40, y: 1110 });
+  }
+  for (let x = 5740; x <= 7760; x += 420) {
+    props.push({ kind: 'lantern_green', x, y: 1840 });
+    props.push({ kind: 'spores', x: x + 110, y: 1910 });
+  }
+  for (let x = 9180; x <= 11640; x += 380) {
+    props.push({ kind: 'lava_vent', x, y: 1496 });
+    props.push({ kind: 'lantern_amber', x: x + 80, y: 1380 });
+  }
+  for (let x = 9680; x <= 11420; x += 400) {
+    props.push({ kind: 'lava_vent', x, y: 1936 });
+    props.push({ kind: 'torch', x: x + 60, y: 1860 });
+  }
+
+  // Sanctum purple lanterns
+  for (let x = 12260; x <= 13140; x += 220) {
+    props.push({ kind: 'lantern_purple', x, y: 740 });
+  }
+
+  return props;
+})();

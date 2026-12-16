@@ -189,10 +189,12 @@ function getHighlightedLines(lastEvent: CombatEvent, winner: Winner): Set<number
       return new Set([62, 63, 64]);
     case 'warrior_awakening':
       return new Set([35, 36]);
-    case 'weapon_swap':
+    case 'item_equipped':
+    case 'loot_drop':
+    case 'chest_opened':
       return new Set([36, 37]);
-    case 'super_skill':
-      return new Set([21, 22, 23, 53, 54]);
+    case 'shield_block':
+      return new Set([21, 22, 53, 54]);
     default:
       return new Set([35, 36, 37, 38]);
   }

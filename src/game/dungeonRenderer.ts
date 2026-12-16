@@ -3,11 +3,13 @@ import {
   DUNGEON_BG_ARCHES,
   DUNGEON_CLIMBABLES,
   DUNGEON_HAZARD_POOLS,
+  DUNGEON_OPENINGS,
   DUNGEON_PLATFORMS,
   DUNGEON_PROPS,
   DUNGEON_SHRINES,
   DUNGEON_SLOPES,
   DUNGEON_SOLID_BLOCKS,
+  SANCTUM_ASCENT_GATE,
   SANCTUM_BOSS_GATE,
   ZONE2_CHECKPOINT_BRAZIER,
   ZONE2_RETURN_GATE,
@@ -15,6 +17,7 @@ import {
   type ActiveRarePickup,
   type BgVaultArch,
   type Climbable,
+  type DungeonOpening,
   type DungeonPlatform,
   type DungeonProp,
   type DungeonSlope,
@@ -22,6 +25,26 @@ import {
   type RestShrine,
   type SolidBlock,
 } from './dungeonMap';
+import { TIER_COLORS, TIER_ROMAN, getEquipAccentColor } from './equipment';
+import type { EquipItem, EquipTier } from './types';
+
+export interface ActiveLootChestState {
+  id: string;
+  x: number;
+  y: number;
+  tier: EquipTier;
+  opened: boolean;
+  openAnim: number; // 0..1 lid pop animation
+}
+
+export interface ActiveGroundLootState {
+  id: string;
+  item: EquipItem;
+  x: number;
+  y: number;
+  vy: number;
+  age: number;
+}
 
 export interface ActiveElevatorState {
   id: string;
@@ -131,17 +154,17 @@ const BIOME_PALETTES: Record<'ramparts' | 'catacombs' | 'forge' | 'sanctum', Bio
 };
 
 function getBlendedBiomePalette(centerX: number): BiomeSkyPalette {
-  if (centerX < 2850) return BIOME_PALETTES.ramparts;
-  if (centerX < 3300) {
-    return blendPalettes(BIOME_PALETTES.ramparts, BIOME_PALETTES.catacombs, (centerX - 2850) / 450);
+  if (centerX < 4240) return BIOME_PALETTES.ramparts;
+  if (centerX < 4780) {
+    return blendPalettes(BIOME_PALETTES.ramparts, BIOME_PALETTES.catacombs, (centerX - 4240) / 540);
   }
-  if (centerX < 4950) return BIOME_PALETTES.catacombs;
-  if (centerX < 5400) {
-    return blendPalettes(BIOME_PALETTES.catacombs, BIOME_PALETTES.forge, (centerX - 4950) / 450);
+  if (centerX < 8120) return BIOME_PALETTES.catacombs;
+  if (centerX < 8680) {
+    return blendPalettes(BIOME_PALETTES.catacombs, BIOME_PALETTES.forge, (centerX - 8120) / 560);
   }
-  if (centerX < 7260) return BIOME_PALETTES.forge;
-  if (centerX < 7620) {
-    return blendPalettes(BIOME_PALETTES.forge, BIOME_PALETTES.sanctum, (centerX - 7260) / 360);
+  if (centerX < 11840) return BIOME_PALETTES.forge;
+  if (centerX < 12200) {
+    return blendPalettes(BIOME_PALETTES.forge, BIOME_PALETTES.sanctum, (centerX - 11840) / 360);
   }
   return BIOME_PALETTES.sanctum;
 }
@@ -279,6 +302,9 @@ export function drawDungeonWorld(
   checkpointLit = false,
   nearReturnGate = false,
   rarePickups: ActiveRarePickup[] = [],
+  ascentGateOpen = false,
+  nearAscentGate = false,
+  chainSwayMap?: ReadonlyMap<string, number>,
 ): void {
   // 1. Background Subterranean Stone Walls, Gothic Pointed Arches & Sanctum Cathedral Bays
   for (const arch of DUNGEON_BG_ARCHES) {
@@ -286,7 +312,7 @@ export function drawDungeonWorld(
     drawBgVaultArch(ctx, arch, elapsed);
   }
 
-  // 2. Chiaroscuro Wall Light Pools (torches, lanterns, lava & toxic pits, rune pillars)
+  // 2. Smooth Radial Chiaroscuro Light Halos (torches, lanterns, lava & toxic pits, rune pillars)
   drawDungeonChiaroscuroPools(ctx, cx, cy, vw, vh, elapsed);
 
   // 3. Background Dungeon Props (barred windows, sewer pipes, chains, cages, barrels, rune pillars)
@@ -303,7 +329,9 @@ export function drawDungeonWorld(
       prop.kind === 'gothic_arch' ||
       prop.kind === 'rune_pillar'
     ) {
-      drawDungeonProp(ctx, prop, elapsed);
+      const decorSway =
+        prop.kind === 'hanging_chain_decor' ? (chainSwayMap?.get(`decor_${prop.x}_${prop.y}`) ?? 0) : 0;
+      drawDungeonProp(ctx, prop, elapsed, decorSway);
     }
   }
 
@@ -323,10 +351,11 @@ export function drawDungeonWorld(
     drawDungeonSlope(ctx, slope);
   }
 
-  // 6. Climbable Stone Ladders & Long Vertical Iron Chains
+  // 6. Climbable Stone Ladders & Long Vertical Iron Chains (with damped spring sway)
   for (const c of DUNGEON_CLIMBABLES) {
-    if (!inView(c.x - 14, c.y, 28, c.h, cx, cy, vw, vh, 36)) continue;
-    drawClimbable(ctx, c, elapsed);
+    if (!inView(c.x - 18, c.y, 36, c.h, cx, cy, vw, vh, 36)) continue;
+    const extraSway = c.kind === 'chain' ? (chainSwayMap?.get(`chain_${c.x}_${c.y}`) ?? 0) : 0;
+    drawClimbable(ctx, c, elapsed, extraSway);
   }
 
   // 7. Moving Counterweight Chain Elevators
@@ -349,9 +378,14 @@ export function drawDungeonWorld(
     drawSolidBlock(ctx, blk);
   }
 
-  // Boss Arena Seal Barrier (only exists while Dragon is alive)
+  // 9b. Carved Gothic Archway Trim & Subtle Directional Shaft Indicators at Every Verified Wide Opening
+  for (const op of DUNGEON_OPENINGS) {
+    if (!inView(op.x - 24, op.y - 72, op.w + 48, op.h + 96, cx, cy, vw, vh, 48)) continue;
+    drawDungeonOpeningFrame(ctx, op, elapsed);
+  }
+
+  // Arena / Depths Rune Seal Boundary Barrier (separates Zone 1 Depths from Zone 2 Dragon Arena)
   if (
-    !dragonDefeated &&
     inView(ARENA_SEAL_BLOCK.x, ARENA_SEAL_BLOCK.y, ARENA_SEAL_BLOCK.w, ARENA_SEAL_BLOCK.h, cx, cy, vw, vh, 24)
   ) {
     drawArenaRuneSeal(ctx, ARENA_SEAL_BLOCK, elapsed, false);
@@ -376,35 +410,35 @@ export function drawDungeonWorld(
   void DUNGEON_SHRINES;
   void drawRestShrine;
 
-  // 10b. Post-Dragon Zone 2 Entrance Checkpoint Brazier & West Return Archway to Zone 1
+  // 10b. Sealed Western Ramparts Rune Barrier & Sanctum Eastern Celestial Ascent Gate to the Final Boss (Dragon)
   if (
-    dragonDefeated &&
-    inView(ZONE2_RETURN_GATE.x - 42, ZONE2_RETURN_GATE.y - 82, 84, 88, cx, cy, vw, vh, 44)
-  ) {
-    drawZone1ReturnArchway(ctx, ZONE2_RETURN_GATE.x, ZONE2_RETURN_GATE.y, elapsed, nearReturnGate);
-  }
-  if (
-    dragonDefeated &&
     inView(
-      ZONE2_CHECKPOINT_BRAZIER.x - 36,
-      ZONE2_CHECKPOINT_BRAZIER.y - 64,
-      72,
-      72,
+      SANCTUM_ASCENT_GATE.x - 56,
+      SANCTUM_ASCENT_GATE.y - 132,
+      112,
+      140,
       cx,
       cy,
       vw,
       vh,
-      44,
+      48,
     )
   ) {
-    drawZone2CheckpointBrazier(
+    drawSanctumAscentGate(
       ctx,
-      ZONE2_CHECKPOINT_BRAZIER.x,
-      ZONE2_CHECKPOINT_BRAZIER.y,
+      SANCTUM_ASCENT_GATE.x,
+      SANCTUM_ASCENT_GATE.y,
       elapsed,
-      checkpointLit,
+      ascentGateOpen,
+      nearAscentGate,
     );
   }
+  void ZONE2_RETURN_GATE;
+  void ZONE2_CHECKPOINT_BRAZIER;
+  void drawZone1ReturnArchway;
+  void drawZone2CheckpointBrazier;
+  void checkpointLit;
+  void nearReturnGate;
 
   // 11. Foreground Lit Props (torches, cyan/green/amber/purple lanterns, cobwebs, drips, spores, lava vents)
   for (const prop of DUNGEON_PROPS) {
@@ -496,8 +530,10 @@ export function renderDungeonEmissives(
   sanctumSealed = false,
   checkpointLit = false,
   rarePickups: ActiveRarePickup[] = [],
+  ascentGateOpen = false,
 ): void {
-  if (dragonDefeated && inView(dragonX - 30, dragonY - 20, 140, 90, cx, cy, vw, vh, 32)) {
+  void checkpointLit;
+  if (!dragonDefeated && inView(dragonX - 30, dragonY - 20, 140, 90, cx, cy, vw, vh, 32)) {
     const glow = 0.65 + Math.sin(elapsed * 3.4) * 0.25;
     eCtx.fillStyle = `rgba(255, 118, 42, ${0.68 * glow})`;
     eCtx.fillRect(Math.round(dragonX + 12), Math.round(dragonY + 34), 56, 14);
@@ -561,36 +597,19 @@ export function renderDungeonEmissives(
     eCtx.fillRect(pickup.x - 3, pickup.y - 20 + bob, 6, 8);
   }
 
-  // Emissive glow for Post-Dragon Checkpoint Brazier & West Return Archway
-  if (dragonDefeated) {
-    if (
-      checkpointLit &&
-      inView(
-        ZONE2_CHECKPOINT_BRAZIER.x - 28,
-        ZONE2_CHECKPOINT_BRAZIER.y - 52,
-        56,
-        56,
-        cx,
-        cy,
-        vw,
-        vh,
-        40,
-      )
-    ) {
-      const flick = 0.8 + Math.sin(elapsed * 9.5) * 0.2;
-      eCtx.fillStyle = `rgba(251, 191, 36, ${0.92 * flick})`;
-      eCtx.fillRect(ZONE2_CHECKPOINT_BRAZIER.x - 9, ZONE2_CHECKPOINT_BRAZIER.y - 34, 18, 18);
-      eCtx.fillStyle = 'rgba(254, 249, 195, 0.95)';
-      eCtx.fillRect(ZONE2_CHECKPOINT_BRAZIER.x - 4, ZONE2_CHECKPOINT_BRAZIER.y - 29, 8, 10);
-    }
-    if (inView(ZONE2_RETURN_GATE.x - 32, ZONE2_RETURN_GATE.y - 68, 64, 72, cx, cy, vw, vh, 40)) {
-      const pulse = 0.7 + Math.sin(elapsed * 3.6) * 0.25;
-      eCtx.fillStyle = `rgba(249, 115, 22, ${0.78 * pulse})`;
-      eCtx.fillRect(ZONE2_RETURN_GATE.x - 16, ZONE2_RETURN_GATE.y - 44, 6, 8);
-      eCtx.fillRect(ZONE2_RETURN_GATE.x + 10, ZONE2_RETURN_GATE.y - 44, 6, 8);
-      eCtx.fillStyle = `rgba(251, 146, 60, ${0.72 * pulse})`;
-      eCtx.fillRect(ZONE2_RETURN_GATE.x - 5, ZONE2_RETURN_GATE.y - 58, 10, 6);
-    }
+  // Emissive celestial golden-cyan radiance for the Sanctum Ascent Gate once NightBorne falls
+  if (
+    ascentGateOpen &&
+    inView(SANCTUM_ASCENT_GATE.x - 44, SANCTUM_ASCENT_GATE.y - 124, 88, 128, cx, cy, vw, vh, 44)
+  ) {
+    const pulse = 0.78 + Math.sin(elapsed * 4.8) * 0.22;
+    eCtx.fillStyle = `rgba(251, 191, 36, ${0.9 * pulse})`;
+    eCtx.fillRect(SANCTUM_ASCENT_GATE.x - 18, SANCTUM_ASCENT_GATE.y - 96, 36, 92);
+    eCtx.fillStyle = `rgba(254, 249, 195, ${0.95 * pulse})`;
+    eCtx.fillRect(SANCTUM_ASCENT_GATE.x - 8, SANCTUM_ASCENT_GATE.y - 88, 16, 84);
+    eCtx.fillStyle = `rgba(103, 232, 249, ${0.75 * pulse})`;
+    eCtx.fillRect(SANCTUM_ASCENT_GATE.x - 26, SANCTUM_ASCENT_GATE.y - 68, 6, 12);
+    eCtx.fillRect(SANCTUM_ASCENT_GATE.x + 20, SANCTUM_ASCENT_GATE.y - 68, 6, 12);
   }
 
   for (const pool of DUNGEON_HAZARD_POOLS) {
@@ -618,6 +637,26 @@ export function renderDungeonEmissives(
   }
 }
 
+function drawRadialLightHalo(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  rgbCore: string,
+  coreAlpha: number,
+  rgbOuter = rgbCore,
+  midAlpha = coreAlpha * 0.44,
+): void {
+  const grad = ctx.createRadialGradient(x, y, 0, x, y, radius);
+  grad.addColorStop(0, `rgba(${rgbCore}, ${coreAlpha.toFixed(3)})`);
+  grad.addColorStop(0.45, `rgba(${rgbOuter}, ${midAlpha.toFixed(3)})`);
+  grad.addColorStop(1, `rgba(${rgbOuter}, 0)`);
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.fill();
+}
+
 function drawDungeonChiaroscuroPools(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -637,48 +676,45 @@ function drawDungeonChiaroscuroPools(
     ) {
       continue;
     }
-    if (!inView(prop.x - 56, prop.y - 56, 112, 112, cx, cy, vw, vh, 32)) continue;
-    const flick = 0.88 + Math.sin(elapsed * 9 + prop.x * 0.17) * 0.12;
+    if (!inView(prop.x - 78, prop.y - 78, 156, 156, cx, cy, vw, vh, 32)) continue;
+    // Organic dual-harmonic flame flicker
+    const flick =
+      0.86 +
+      Math.sin(elapsed * 8.4 + prop.x * 0.17) * 0.09 +
+      Math.sin(elapsed * 17.3 + prop.y * 0.11) * 0.05;
     const x = Math.round(prop.x);
-    const y = Math.round(prop.kind === 'torch' ? prop.y - 2 : prop.y + 6);
+    const y = Math.round(prop.kind === 'torch' ? prop.y - 3 : prop.y + 6);
 
     if (prop.kind === 'torch' || prop.kind === 'lantern_amber') {
-      ctx.fillStyle = `rgba(234, 118, 38, ${0.1 * flick})`;
-      ctx.fillRect(x - 44, y - 38, 88, 76);
-      ctx.fillStyle = `rgba(251, 166, 60, ${0.15 * flick})`;
-      ctx.fillRect(x - 24, y - 22, 48, 44);
+      drawRadialLightHalo(ctx, x, y, 66 * (0.94 + flick * 0.06), '253, 186, 86', 0.28 * flick, '234, 118, 38', 0.11 * flick);
     } else if (prop.kind === 'lantern_green') {
-      ctx.fillStyle = `rgba(118, 242, 62, ${0.09 * flick})`;
-      ctx.fillRect(x - 42, y - 36, 84, 72);
-      ctx.fillStyle = `rgba(148, 250, 88, ${0.14 * flick})`;
-      ctx.fillRect(x - 22, y - 20, 44, 40);
+      drawRadialLightHalo(ctx, x, y, 62 * (0.95 + flick * 0.05), '163, 250, 92', 0.25 * flick, '104, 224, 52', 0.1 * flick);
     } else if (prop.kind === 'lantern_purple') {
-      ctx.fillStyle = `rgba(168, 85, 247, ${0.12 * flick})`;
-      ctx.fillRect(x - 52, y - 44, 104, 88);
-      ctx.fillStyle = `rgba(216, 180, 254, ${0.16 * flick})`;
-      ctx.fillRect(x - 24, y - 22, 48, 44);
+      drawRadialLightHalo(ctx, x, y, 74 * (0.94 + flick * 0.06), '216, 180, 254', 0.29 * flick, '168, 85, 247', 0.12 * flick);
     } else {
-      ctx.fillStyle = `rgba(56, 228, 214, ${0.09 * flick})`;
-      ctx.fillRect(x - 44, y - 38, 88, 76);
-      ctx.fillStyle = `rgba(104, 245, 232, ${0.14 * flick})`;
-      ctx.fillRect(x - 24, y - 20, 48, 40);
+      // Eerie cyan hanging lantern / overlook brazier
+      drawRadialLightHalo(ctx, x, y, 64 * (0.95 + flick * 0.05), '104, 245, 232', 0.25 * flick, '45, 212, 191', 0.1 * flick);
     }
   }
 
   for (const pool of DUNGEON_HAZARD_POOLS) {
-    if (!inView(pool.x - 16, pool.y - 96, pool.w + 32, 96, cx, cy, vw, vh, 36)) continue;
+    if (!inView(pool.x - 24, pool.y - 104, pool.w + 48, 108, cx, cy, vw, vh, 36)) continue;
+    const pulse = 0.88 + Math.sin(elapsed * 3.8 + pool.x * 0.02) * 0.12;
     if (pool.kind === 'poison') {
-      ctx.fillStyle = 'rgba(132, 245, 42, 0.06)';
-      ctx.fillRect(pool.x - 8, pool.y - 84, pool.w + 16, 84);
-      ctx.fillStyle = 'rgba(154, 252, 64, 0.12)';
-      ctx.fillRect(pool.x, pool.y - 36, pool.w, 36);
+      const grad = ctx.createLinearGradient(0, pool.y, 0, pool.y - 88);
+      grad.addColorStop(0, `rgba(154, 252, 64, ${(0.22 * pulse).toFixed(3)})`);
+      grad.addColorStop(0.45, `rgba(116, 232, 46, ${(0.09 * pulse).toFixed(3)})`);
+      grad.addColorStop(1, 'rgba(116, 232, 46, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(pool.x - 4, pool.y - 88, pool.w + 8, 88);
     } else {
-      ctx.fillStyle = 'rgba(239, 68, 68, 0.09)';
-      ctx.fillRect(pool.x - 10, pool.y - 96, pool.w + 20, 96);
-      ctx.fillStyle = 'rgba(249, 115, 22, 0.16)';
-      ctx.fillRect(pool.x, pool.y - 42, pool.w, 42);
-      ctx.fillStyle = 'rgba(253, 224, 71, 0.14)';
-      ctx.fillRect(pool.x, pool.y - 14, pool.w, 14);
+      const grad = ctx.createLinearGradient(0, pool.y, 0, pool.y - 104);
+      grad.addColorStop(0, `rgba(253, 224, 71, ${(0.26 * pulse).toFixed(3)})`);
+      grad.addColorStop(0.28, `rgba(249, 115, 22, ${(0.18 * pulse).toFixed(3)})`);
+      grad.addColorStop(0.68, `rgba(220, 38, 38, ${(0.08 * pulse).toFixed(3)})`);
+      grad.addColorStop(1, 'rgba(220, 38, 38, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(pool.x - 6, pool.y - 104, pool.w + 12, 104);
     }
   }
 }
@@ -762,20 +798,18 @@ function drawPointedGothicArchBay(
 }
 
 function drawBgVaultArch(ctx: CanvasRenderingContext2D, arch: BgVaultArch, _elapsed: number): void {
-  const { x, y, w, h, variant } = arch;
+  const { x, y, w, h, biome } = arch;
   const theme: 'teal' | 'obsidian' | 'sanctum' =
-    variant === 'sanctum' ? 'sanctum' : variant === 'obsidian' ? 'obsidian' : 'teal';
+    biome === 'sanctum' ? 'sanctum' : biome === 'forge' ? 'obsidian' : 'teal';
 
   ctx.fillStyle =
-    variant === 'sanctum'
+    biome === 'sanctum'
       ? '#140a29'
-      : variant === 'obsidian'
+      : biome === 'forge'
         ? '#1d0d0f'
-        : variant === 'crypt'
+        : biome === 'catacombs'
           ? '#091823'
-          : variant === 'cistern'
-            ? '#0b1e29'
-            : '#0e2533';
+          : '#0e2533';
   ctx.fillRect(x, y, w, h);
 
   const mortar = theme === 'sanctum' ? '#0b0517' : theme === 'obsidian' ? '#100608' : '#07141e';
@@ -800,9 +834,9 @@ function drawBgVaultArch(ctx: CanvasRenderingContext2D, arch: BgVaultArch, _elap
     }
   }
 
-  const bayW = variant === 'sanctum' ? 104 : variant === 'cathedral' ? 92 : variant === 'aqueduct' ? 84 : 96;
+  const bayW = biome === 'sanctum' ? 104 : biome === 'forge' ? 92 : biome === 'catacombs' ? 88 : 96;
   for (let ax = x + 12; ax < x + w - bayW + 10; ax += bayW) {
-    const showWindow = variant === 'cathedral' || variant === 'crypt' || variant === 'sanctum' || variant === 'obsidian';
+    const showWindow = biome === 'ramparts' || biome === 'catacombs' || biome === 'sanctum' || biome === 'forge';
     drawPointedGothicArchBay(ctx, ax, y + 14, bayW - 6, h - 14, showWindow, theme);
   }
 }
@@ -954,8 +988,8 @@ function drawDungeonSlope(ctx: CanvasRenderingContext2D, slope: DungeonSlope): v
 function drawSolidBlock(ctx: CanvasRenderingContext2D, blk: SolidBlock): void {
   const { x, y, w, h, style } = blk;
   const isWarmEdge = x < 1760;
-  const isObsidian = style === 'obsidian_brick';
-  const isSanctum = style === 'sanctum_stone';
+  const isObsidian = style === 'brick_obsidian';
+  const isSanctum = style === 'brick_sanctum';
 
   // 1. Pitch-Black Carved Rock Interior
   ctx.fillStyle = isSanctum ? '#06030d' : isObsidian ? '#080405' : '#03060a';
@@ -1093,7 +1127,7 @@ function drawSolidBlock(ctx: CanvasRenderingContext2D, blk: SolidBlock): void {
       }
     }
 
-    if (style === 'moss_stone' || style === 'tunnel_rock') {
+    if (style === 'brick_toxic' || style === 'rock') {
       for (let mx = x + 3; mx < x + w - 8; mx += 11) {
         const n = hash2d(mx, y + 7);
         if (n % 2 === 0) {
@@ -1150,13 +1184,17 @@ function drawRestShrine(
   const pulse = 0.72 + Math.sin(elapsed * 4.2 + x * 0.03) * 0.28;
   const bob = Math.round(Math.sin(elapsed * 3.1) * 2);
 
-  // Soft healing aura halo behind shrine
-  ctx.fillStyle = isActiveCheckpoint
-    ? `rgba(56, 242, 218, ${0.14 * pulse})`
-    : `rgba(45, 212, 191, ${0.09 * pulse})`;
-  ctx.fillRect(x - 24, y - 54, 48, 54);
-  ctx.fillStyle = `rgba(110, 255, 236, ${0.18 * pulse})`;
-  ctx.fillRect(x - 13, y - 40, 26, 36);
+  // Smooth radial healing aura behind shrine
+  drawRadialLightHalo(
+    ctx,
+    x,
+    y - 24,
+    isActiveCheckpoint ? 46 : 38,
+    '110, 255, 236',
+    (isActiveCheckpoint ? 0.28 : 0.2) * pulse,
+    '45, 212, 191',
+    0.1 * pulse,
+  );
 
   // Stepped carved stone altar pedestal
   ctx.fillStyle = '#091520';
@@ -1218,12 +1256,9 @@ function drawZone2CheckpointBrazier(
   const y = Math.round(yRaw);
   const flick = 0.78 + Math.sin(elapsed * 10.2) * 0.22;
 
-  // Warm bonfire aura when checkpoint is lit
+  // Warm radial bonfire aura when checkpoint is lit
   if (lit) {
-    ctx.fillStyle = `rgba(251, 191, 36, ${0.14 * flick})`;
-    ctx.fillRect(x - 28, y - 54, 56, 54);
-    ctx.fillStyle = `rgba(245, 158, 11, ${0.22 * flick})`;
-    ctx.fillRect(x - 16, y - 42, 32, 36);
+    drawRadialLightHalo(ctx, x, y - 26, 52, '253, 224, 71', 0.3 * flick, '245, 158, 11', 0.12 * flick);
   }
 
   // Stepped stone sanctuary base
@@ -1292,9 +1327,8 @@ function drawZone1ReturnArchway(
   const pulse = 0.72 + Math.sin(elapsed * 3.8) * 0.28;
   const bob = Math.round(Math.sin(elapsed * 3.0) * 2);
 
-  // Subtle warm twilight glow radiating back toward Zone 1 Dragon Arena
-  ctx.fillStyle = `rgba(249, 115, 22, ${0.11 * pulse})`;
-  ctx.fillRect(x - 20, y - 56, 40, 56);
+  // Smooth radial warm twilight glow radiating back toward Zone 1 Dragon Arena
+  drawRadialLightHalo(ctx, x, y - 34, 44, '251, 146, 60', 0.22 * pulse, '249, 115, 22', 0.09 * pulse);
 
   // Twin carved Gothic pillars flanking the archway
   ctx.fillStyle = '#080e16';
@@ -1357,6 +1391,121 @@ function drawZone1ReturnArchway(
   }
 }
 
+function drawSanctumAscentGate(
+  ctx: CanvasRenderingContext2D,
+  xRaw: number,
+  yRaw: number,
+  elapsed: number,
+  isOpen: boolean,
+  isNearby: boolean,
+): void {
+  const x = Math.round(xRaw);
+  const y = Math.round(yRaw);
+  const pulse = 0.75 + Math.sin(elapsed * 4.5) * 0.25;
+  const bob = Math.round(Math.sin(elapsed * 3.2) * 2);
+
+  // Smooth radial celestial halo when NightBorne is defeated and the Ascent Gate to Heaven opens
+  if (isOpen) {
+    drawRadialLightHalo(ctx, x, y - 58, 86, '254, 240, 138', 0.28 * pulse, '251, 191, 36', 0.12 * pulse);
+    drawRadialLightHalo(ctx, x, y - 56, 52, '103, 232, 249', 0.16 * pulse, '56, 189, 248', 0.06 * pulse);
+  }
+
+  // Stepped obsidian-gold Sanctum altar dais
+  ctx.fillStyle = '#090414';
+  ctx.fillRect(x - 36, y - 5, 72, 5);
+  ctx.fillRect(x - 30, y - 10, 60, 5);
+  ctx.fillStyle = isOpen ? '#b45309' : '#2e1654';
+  ctx.fillRect(x - 34, y - 5, 68, 2);
+  ctx.fillRect(x - 28, y - 10, 56, 2);
+
+  // Twin monumental Gothic obsidian-and-gold pillars
+  ctx.fillStyle = '#0b0517';
+  ctx.fillRect(x - 32, y - 102, 12, 92);
+  ctx.fillRect(x + 20, y - 102, 12, 92);
+  ctx.fillStyle = '#241145';
+  ctx.fillRect(x - 30, y - 100, 8, 90);
+  ctx.fillRect(x + 22, y - 100, 8, 90);
+  ctx.fillStyle = isOpen ? '#fbbf24' : '#6d3bb8';
+  ctx.fillRect(x - 29, y - 98, 2, 86);
+  ctx.fillRect(x + 23, y - 98, 2, 86);
+
+  // Pointed Celestial Arch Crown
+  ctx.fillStyle = '#0b0517';
+  ctx.fillRect(x - 34, y - 112, 68, 12);
+  ctx.fillRect(x - 24, y - 120, 48, 8);
+  ctx.fillRect(x - 14, y - 126, 28, 6);
+  ctx.fillStyle = '#2d1654';
+  ctx.fillRect(x - 32, y - 110, 64, 8);
+  ctx.fillRect(x - 22, y - 118, 44, 8);
+  ctx.fillRect(x - 12, y - 124, 24, 6);
+  ctx.fillStyle = isOpen ? '#fcd34d' : '#7e22ce';
+  ctx.fillRect(x - 30, y - 110, 60, 2);
+  ctx.fillRect(x - 10, y - 122, 20, 2);
+
+  // Winged Dragon Crest Keystone at apex of arch
+  ctx.fillStyle = isOpen ? '#fef08a' : '#4c1d95';
+  ctx.fillRect(x - 8, y - 116, 16, 6);
+  ctx.fillStyle = isOpen ? '#f97316' : '#3b0764';
+  ctx.fillRect(x - 4, y - 115, 8, 4);
+
+  if (isOpen) {
+    // Blazing Heavenly Ascent Portal Aperture (golden-ivory core with ascending light rays)
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(x - 20, y - 100, 40, 90);
+    ctx.fillStyle = `rgba(245, 158, 11, ${0.85 * pulse})`;
+    ctx.fillRect(x - 18, y - 98, 36, 88);
+    ctx.fillStyle = `rgba(253, 224, 71, ${0.9 * pulse})`;
+    ctx.fillRect(x - 12, y - 94, 24, 84);
+    ctx.fillStyle = '#fffbeb';
+    ctx.fillRect(x - 6, y - 90, 12, 80);
+
+    // Rising celestial light motes & golden ascension streaks
+    for (let i = 0; i < 8; i++) {
+      const my = y - 12 - ((Math.floor(elapsed * 44 + i * 13) % 86));
+      const mx = x - 16 + ((i * 9 + Math.floor(elapsed * 8)) % 32);
+      ctx.fillStyle = i % 3 === 0 ? '#67e8f9' : '#fef9c3';
+      ctx.fillRect(mx, my, 2, i % 2 === 0 ? 5 : 3);
+    }
+
+    // Twin blazing golden checkpoint braziers flanking the open gate
+    const flameH = Math.round(7 + Math.sin(elapsed * 14) * 2);
+    for (const bx of [x - 26, x + 26]) {
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(bx - 4, y - 62, 8, 4);
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(bx - 3, y - 62 - flameH, 6, flameH);
+      ctx.fillStyle = '#fef9c3';
+      ctx.fillRect(bx - 1, y - 61 - Math.max(3, flameH - 3), 2, Math.max(3, flameH - 3));
+    }
+
+    // Crisp in-world "[E] ASCEND" badge when Warrior approaches the open Ascent Gate
+    if (isNearby) {
+      const py = y - 140 + bob;
+      ctx.fillStyle = 'rgba(18, 10, 28, 0.94)';
+      ctx.fillRect(x - 36, py, 72, 14);
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x - 35.5, py + 0.5, 71, 13);
+      ctx.fillStyle = '#fef08a';
+      ctx.font = 'bold 7px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('[E] ASCEND', x, py + 10);
+      ctx.textAlign = 'left';
+    }
+  } else {
+    // Sealed dark obsidian gateway while NightBorne still lives
+    ctx.fillStyle = '#070310';
+    ctx.fillRect(x - 20, y - 100, 40, 90);
+    ctx.fillStyle = '#1b0d33';
+    for (let gy = y - 92; gy < y - 14; gy += 14) {
+      ctx.fillRect(x - 16, gy, 32, 2);
+    }
+    ctx.fillStyle = 'rgba(168, 85, 247, 0.45)';
+    ctx.fillRect(x - 2, y - 92, 4, 78);
+    ctx.fillRect(x - 12, y - 56, 24, 4);
+  }
+}
+
 function drawDungeonPlatform(
   ctx: CanvasRenderingContext2D,
   plat: DungeonPlatform,
@@ -1364,7 +1513,7 @@ function drawDungeonPlatform(
 ): void {
   const { x, y, w, kind } = plat;
 
-  if (kind === 'hanging_bridge') {
+  if (kind === 'rope_bridge') {
     const segW = 12;
     const count = Math.max(2, Math.floor(w / segW));
     const sway = Math.sin(elapsed * 1.4 + x * 0.01) * 0.8;
@@ -1401,8 +1550,8 @@ function drawDungeonPlatform(
     return;
   }
 
-  if (kind === 'scaffold_wood' || kind === 'bridge_plank') {
-    if (kind === 'scaffold_wood' && w >= 60) {
+  if (kind === 'wood_scaffold' || kind === 'wood_plank') {
+    if (kind === 'wood_scaffold' && w >= 60) {
       ctx.fillStyle = '#241611';
       ctx.fillRect(x + 8, y + 6, 4, 22);
       ctx.fillRect(x + w - 12, y + 6, 4, 22);
@@ -1431,7 +1580,7 @@ function drawDungeonPlatform(
     return;
   }
 
-  const isObs = kind === 'obsidian_ledge';
+  const isObs = kind === 'obsidian_bridge';
   const isSanc = kind === 'sanctum_ledge';
 
   ctx.fillStyle = isSanc ? '#0a0514' : isObs ? '#0d0506' : '#04080d';
@@ -1461,7 +1610,12 @@ function drawDungeonPlatform(
   }
 }
 
-function drawClimbable(ctx: CanvasRenderingContext2D, c: Climbable, elapsed: number): void {
+function drawClimbable(
+  ctx: CanvasRenderingContext2D,
+  c: Climbable,
+  elapsed: number,
+  extraSway = 0,
+): void {
   if (c.kind === 'ladder') {
     ctx.fillStyle = '#0c1620';
     ctx.fillRect(c.x - 7, c.y, 4, c.h);
@@ -1481,10 +1635,14 @@ function drawClimbable(ctx: CanvasRenderingContext2D, c: Climbable, elapsed: num
     return;
   }
 
-  const sway = Math.sin(elapsed * 1.2 + c.x * 0.05) * 1.1;
+  const baseSway = Math.sin(elapsed * 1.2 + c.x * 0.05) * 1.1;
+  const totalLinks = Math.max(1, Math.ceil(c.h / 7));
   for (let i = 0; i * 7 < c.h; i++) {
     const ry = c.y + i * 7;
-    const rx = Math.round(c.x + sway * Math.min(1, i / 18));
+    const t = i / totalLinks;
+    // Pendulum curve: pinned at top ceiling (t=0), swings widest toward middle/bottom
+    const swayAmt = baseSway * Math.min(1, i / 18) + extraSway * Math.sin(Math.min(1, t) * Math.PI * 0.85);
+    const rx = Math.round(c.x + swayAmt);
     if (i % 2 === 0) {
       ctx.fillStyle = '#0a141c';
       ctx.fillRect(rx - 3, ry - 1, 6, 8);
@@ -1541,7 +1699,12 @@ function drawChainElevator(ctx: CanvasRenderingContext2D, el: ActiveElevatorStat
   ctx.fillRect(el.x + el.w - 7, iy + 4, 3, 3);
 }
 
-function drawDungeonProp(ctx: CanvasRenderingContext2D, prop: DungeonProp, elapsed: number): void {
+function drawDungeonProp(
+  ctx: CanvasRenderingContext2D,
+  prop: DungeonProp,
+  elapsed: number,
+  extraSway = 0,
+): void {
   const x = Math.round(prop.x);
   const y = Math.round(prop.y);
 
@@ -1784,9 +1947,12 @@ function drawDungeonProp(ctx: CanvasRenderingContext2D, prop: DungeonProp, elaps
 
   if (prop.kind === 'hanging_chain_decor') {
     const h = prop.h ?? 96;
+    const baseSway = Math.sin(elapsed * 1.4 + x * 0.07) * 0.9;
     ctx.fillStyle = '#1b3545';
     for (let cyLink = y; cyLink < y + h; cyLink += 6) {
-      ctx.fillRect(x, cyLink, 2, 4);
+      const t = (cyLink - y) / Math.max(1, h);
+      const sx = Math.round(x + (baseSway + extraSway) * t);
+      ctx.fillRect(sx, cyLink, 2, 4);
     }
     return;
   }
@@ -1889,11 +2055,8 @@ function drawRareHealPickup(
   ctx.fillStyle = '#5a788f';
   ctx.fillRect(x - 7, y - 6, 14, 1);
 
-  // Soft crimson ruby aura halo
-  ctx.fillStyle = `rgba(225, 29, 72, ${(0.24 * pulse).toFixed(2)})`;
-  ctx.fillRect(x - 10, y - 28 + bob, 20, 20);
-  ctx.fillStyle = `rgba(251, 113, 133, ${(0.28 * pulse).toFixed(2)})`;
-  ctx.fillRect(x - 7, y - 25 + bob, 14, 14);
+  // Smooth radial crimson ruby aura halo
+  drawRadialLightHalo(ctx, x, y - 18 + bob, 20, '251, 113, 133', 0.34 * pulse, '225, 29, 72', 0.14 * pulse);
 
   // Crisp 1px-outlined Crimson Blood Flask / Ancient Relic
   const fy = y - 24 + bob;
@@ -1927,3 +2090,242 @@ function drawRareHealPickup(
     ctx.fillRect(mx, my, 1, 1);
   }
 }
+
+function drawDungeonOpeningFrame(
+  ctx: CanvasRenderingContext2D,
+  op: DungeonOpening,
+  elapsed: number,
+): void {
+  const pulse = 0.6 + Math.sin(elapsed * 2.6 + op.x * 0.02) * 0.25;
+  const trimColor =
+    op.biome === 'ramparts'
+      ? '#38bdf8'
+      : op.biome === 'catacombs'
+        ? '#4ade80'
+        : '#fb923c';
+  const stoneDark = '#0b131d';
+  const stoneMid = '#22384a';
+
+  // Carved stone keystone jambs framing left and right edges of the wide opening
+  ctx.fillStyle = stoneDark;
+  ctx.fillRect(op.x - 10, op.y - 6, 12, op.h + 10);
+  ctx.fillRect(op.x + op.w - 2, op.y - 6, 12, op.h + 10);
+  ctx.fillStyle = stoneMid;
+  ctx.fillRect(op.x - 8, op.y - 4, 4, op.h + 6);
+  ctx.fillRect(op.x + op.w + 4, op.y - 4, 4, op.h + 6);
+
+  // Subtle vertical shaft light beam so player immediately reads the open passage
+  ctx.save();
+  ctx.globalAlpha = 0.09 * pulse;
+  ctx.fillStyle = trimColor;
+  ctx.fillRect(op.x + 14, op.y - 44, op.w - 28, op.h + 88);
+  ctx.restore();
+
+  // Crisp pixel directional chevrons at the shaft lips (pointing UP, DOWN, or BOTH)
+  const midX = Math.round(op.x + op.w * 0.5);
+  ctx.save();
+  ctx.globalAlpha = 0.55 * pulse;
+  ctx.fillStyle = trimColor;
+  if (op.direction === 'up' || op.direction === 'both') {
+    const ay = op.y - 20;
+    ctx.fillRect(midX - 1, ay, 2, 2);
+    ctx.fillRect(midX - 3, ay + 2, 6, 2);
+    ctx.fillRect(midX - 5, ay + 4, 2, 2);
+    ctx.fillRect(midX + 3, ay + 4, 2, 2);
+  }
+  if (op.direction === 'down' || op.direction === 'both') {
+    const ay = op.y + 22;
+    ctx.fillRect(midX - 5, ay, 2, 2);
+    ctx.fillRect(midX + 3, ay, 2, 2);
+    ctx.fillRect(midX - 3, ay + 2, 6, 2);
+    ctx.fillRect(midX - 1, ay + 4, 2, 2);
+  }
+  ctx.restore();
+}
+
+export function drawDungeonLootChests(
+  ctx: CanvasRenderingContext2D,
+  chests: ActiveLootChestState[],
+  cx: number,
+  cy: number,
+  vw: number,
+  vh: number,
+  elapsed: number,
+  nearChestId: string | null,
+): void {
+  for (const ch of chests) {
+    if (!inView(ch.x - 24, ch.y - 44, 48, 48, cx, cy, vw, vh, 48)) continue;
+    const x = Math.round(ch.x);
+    const y = Math.round(ch.y);
+    const tierCol = TIER_COLORS[ch.tier];
+    const isNear = !ch.opened && nearChestId === ch.id;
+    const pulse = 0.72 + Math.sin(elapsed * 4.2 + x * 0.03) * 0.28;
+
+    // Ground shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillRect(x - 16, y - 2, 32, 3);
+
+    // Subtle tier aura behind unopened chest
+    if (!ch.opened) {
+      ctx.save();
+      ctx.globalAlpha = (isNear ? 0.34 : 0.18) * pulse;
+      ctx.fillStyle = tierCol.glow;
+      ctx.fillRect(x - 18, y - 26, 36, 24);
+      ctx.restore();
+    }
+
+    // Chest iron outline & mahogany wood body
+    ctx.fillStyle = '#0c0a12';
+    ctx.fillRect(x - 14, y - 16, 28, 16);
+    ctx.fillStyle = ch.opened ? '#271a16' : '#4a2518';
+    ctx.fillRect(x - 12, y - 14, 24, 12);
+    ctx.fillStyle = ch.opened ? '#1c120f' : '#6b3522';
+    ctx.fillRect(x - 12, y - 14, 24, 4);
+
+    // Tier-colored gothic iron bands & clasp
+    ctx.fillStyle = ch.opened ? '#475569' : tierCol.border;
+    ctx.fillRect(x - 12, y - 15, 3, 14);
+    ctx.fillRect(x + 9, y - 15, 3, 14);
+    ctx.fillRect(x - 13, y - 4, 26, 2);
+
+    // Lid (closed vs popped open)
+    if (!ch.opened) {
+      ctx.fillStyle = '#0c0a12';
+      ctx.fillRect(x - 15, y - 23, 30, 8);
+      ctx.fillStyle = '#61301e';
+      ctx.fillRect(x - 13, y - 21, 26, 5);
+      ctx.fillStyle = tierCol.text;
+      ctx.fillRect(x - 3, y - 17, 6, 6);
+      ctx.fillStyle = '#0c0a12';
+      ctx.fillRect(x - 1, y - 15, 2, 2);
+    } else {
+      // Open tilted back lid
+      ctx.fillStyle = '#0c0a12';
+      ctx.fillRect(x - 14, y - 24, 28, 7);
+      ctx.fillStyle = '#331c15';
+      ctx.fillRect(x - 12, y - 22, 24, 4);
+      ctx.fillStyle = '#09070e';
+      ctx.fillRect(x - 11, y - 15, 22, 4);
+    }
+
+    // Crisp floating [E] interaction prompt when standing near an unopened chest
+    if (isNear) {
+      const bob = Math.round(Math.sin(elapsed * 5.2) * 2);
+      ctx.fillStyle = 'rgba(10, 12, 22, 0.92)';
+      ctx.fillRect(x - 15, y - 42 + bob, 30, 13);
+      ctx.strokeStyle = tierCol.text;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x - 14.5, y - 41.5 + bob, 29, 12);
+      ctx.fillStyle = tierCol.text;
+      ctx.font = 'bold 8px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`E · ${TIER_ROMAN[ch.tier]}`, x, y - 33 + bob);
+      ctx.textAlign = 'left';
+    }
+  }
+}
+
+export function drawDungeonGroundLoots(
+  ctx: CanvasRenderingContext2D,
+  loots: ActiveGroundLootState[],
+  cx: number,
+  cy: number,
+  vw: number,
+  vh: number,
+  elapsed: number,
+  nearbyLootId: string | null,
+): void {
+  for (const drop of loots) {
+    if (!inView(drop.x - 28, drop.y - 68, 56, 74, cx, cy, vw, vh, 48)) continue;
+    const x = Math.round(drop.x);
+    const y = Math.round(drop.y);
+    const tierCol = TIER_COLORS[drop.item.tier];
+    const accent = getEquipAccentColor(drop.item);
+    const isNear = drop.id === nearbyLootId;
+    const bob = Math.round(Math.sin(elapsed * 4.4 + x * 0.04) * 2.5);
+    const pulse = 0.7 + Math.sin(elapsed * 5.0 + x * 0.07) * 0.3;
+
+    // Vertical luminous loot pillar beam (Dead Cells style!)
+    ctx.save();
+    ctx.globalAlpha = (isNear ? 0.38 : 0.22) * pulse;
+    ctx.fillStyle = tierCol.glow;
+    ctx.fillRect(x - 5, y - 54, 10, 52);
+    ctx.globalAlpha = (isNear ? 0.55 : 0.32) * pulse;
+    ctx.fillStyle = tierCol.text;
+    ctx.fillRect(x - 2, y - 46, 4, 44);
+    ctx.restore();
+
+    // Pedestal glow base
+    ctx.fillStyle = tierCol.border;
+    ctx.fillRect(x - 9, y - 2, 18, 2);
+
+    // Floating pixel icon (Shield vs Weapon emblem)
+    const iy = y - 22 + bob;
+    ctx.fillStyle = '#090b14';
+    ctx.fillRect(x - 9, iy - 9, 18, 18);
+    ctx.strokeStyle = tierCol.text;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x - 8.5, iy - 8.5, 17, 17);
+
+    if (drop.item.kind === 'shield') {
+      // Crisp pixel shield silhouette
+      ctx.fillStyle = accent;
+      ctx.fillRect(x - 5, iy - 5, 10, 8);
+      ctx.fillRect(x - 3, iy + 3, 6, 3);
+      ctx.fillRect(x - 1, iy + 6, 2, 1);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(x - 3, iy - 3, 2, 4);
+    } else {
+      // Crisp pixel diagonal blade silhouette
+      ctx.fillStyle = accent;
+      ctx.fillRect(x + 2, iy - 6, 3, 3);
+      ctx.fillRect(x, iy - 4, 3, 3);
+      ctx.fillRect(x - 2, iy - 2, 3, 3);
+      ctx.fillRect(x - 4, iy, 3, 3);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(x - 5, iy + 2, 5, 2);
+      ctx.fillRect(x - 6, iy + 4, 3, 3);
+    }
+
+    // Crisp Tier Roman tag beneath icon
+    ctx.fillStyle = 'rgba(8, 11, 20, 0.9)';
+    ctx.fillRect(x - 8, iy - 19, 16, 9);
+    ctx.fillStyle = tierCol.text;
+    ctx.font = 'bold 7px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(TIER_ROMAN[drop.item.tier], x, iy - 12);
+    ctx.textAlign = 'left';
+  }
+}
+
+export function renderLootEmissives(
+  eCtx: CanvasRenderingContext2D,
+  chests: ActiveLootChestState[],
+  loots: ActiveGroundLootState[],
+  cx: number,
+  cy: number,
+  vw: number,
+  vh: number,
+  elapsed: number,
+): void {
+  for (const ch of chests) {
+    if (ch.opened) continue;
+    if (!inView(ch.x - 22, ch.y - 34, 44, 38, cx, cy, vw, vh, 44)) continue;
+    const pulse = 0.65 + Math.sin(elapsed * 3.8 + ch.x) * 0.3;
+    eCtx.save();
+    eCtx.globalAlpha = 0.72 * pulse;
+    eCtx.fillStyle = TIER_COLORS[ch.tier].glow;
+    eCtx.fillRect(Math.round(ch.x - 12), Math.round(ch.y - 22), 24, 16);
+    eCtx.restore();
+  }
+  for (const drop of loots) {
+    if (!inView(drop.x - 20, drop.y - 54, 40, 56, cx, cy, vw, vh, 44)) continue;
+    const pulse = 0.7 + Math.sin(elapsed * 4.8 + drop.x) * 0.28;
+    eCtx.save();
+    eCtx.globalAlpha = 0.85 * pulse;
+    eCtx.fillStyle = TIER_COLORS[drop.item.tier].glow;
+    eCtx.fillRect(Math.round(drop.x - 5), Math.round(drop.y - 44), 10, 42);
+    eCtx.restore();
+  }
+}
+

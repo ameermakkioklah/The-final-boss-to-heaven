@@ -1811,3 +1811,173 @@ export function getEnemySpriteSheets(): Record<EnemySpriteId, EnemySpriteSheet> 
   return record;
 }
 
+// ============================================================================
+// AUTHENTIC PLAYABLE WARRIOR SPRITE SHEET — MARTIAL HERO (by LuizMelo)
+// Sheet: 1600x1600 transparent PNG, exact 200x200 cells.
+// Measured opaque Idle frame 0 bounds: x=76..112 (centerX=94), y=70..121 (footY=122, contentH=52).
+// ============================================================================
+
+export type MartialHeroAnim =
+  | 'idle'
+  | 'run'
+  | 'jump'
+  | 'fall'
+  | 'attack1'
+  | 'attack2'
+  | 'takeHit'
+  | 'death';
+
+export const MARTIAL_HERO_META = {
+  url: '/sprites/player/martial_hero.png',
+  cellW: 200,
+  cellH: 200,
+  centerX: 94,
+  footY: 122,
+  contentH: 52,
+  renderScale: 1.0,
+  anims: {
+    idle: { row: 0, frames: 8, fps: 10 },
+    run: { row: 1, frames: 8, fps: 13 },
+    jump: { row: 2, frames: 2, fps: 10 },
+    fall: { row: 3, frames: 2, fps: 10 },
+    attack1: { row: 4, frames: 6, fps: 16 },
+    attack2: { row: 5, frames: 6, fps: 16 },
+    takeHit: { row: 6, frames: 4, fps: 12 },
+    death: { row: 7, frames: 6, fps: 9 },
+  },
+} as const;
+
+export interface PlayerSpriteSheet {
+  img: HTMLImageElement;
+  flashCanvas: HTMLCanvasElement | null;
+  hurtTintCanvas: HTMLCanvasElement | null;
+  ghostCyanCanvas: HTMLCanvasElement | null;
+  ghostGoldCanvas: HTMLCanvasElement | null;
+  loaded: boolean;
+}
+
+function buildTintedSilhouetteCanvas(
+  img: HTMLImageElement,
+  color: string,
+): HTMLCanvasElement | null {
+  try {
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth || img.width;
+    c.height = img.naturalHeight || img.height;
+    const ctx = c.getContext('2d');
+    if (!ctx) return null;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, 0, 0);
+    ctx.globalCompositeOperation = 'source-in';
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, c.width, c.height);
+    return c;
+  } catch {
+    return null;
+  }
+}
+
+let cachedMartialHeroSheet: PlayerSpriteSheet | null = null;
+
+export function getMartialHeroSpriteSheet(): PlayerSpriteSheet {
+  if (cachedMartialHeroSheet) return cachedMartialHeroSheet;
+  const img = new Image();
+  img.decoding = 'async';
+  const entry: PlayerSpriteSheet = {
+    img,
+    flashCanvas: null,
+    hurtTintCanvas: null,
+    ghostCyanCanvas: null,
+    ghostGoldCanvas: null,
+    loaded: false,
+  };
+  img.onload = () => {
+    entry.loaded = true;
+    entry.flashCanvas = buildWhiteFlashCanvas(img);
+    entry.hurtTintCanvas = buildTintedSilhouetteCanvas(img, '#ff4d5a');
+    entry.ghostCyanCanvas = buildTintedSilhouetteCanvas(img, '#93e5ff');
+    entry.ghostGoldCanvas = buildTintedSilhouetteCanvas(img, '#ffd166');
+  };
+  img.src = MARTIAL_HERO_META.url;
+  cachedMartialHeroSheet = entry;
+  return entry;
+}
+
+export interface DrawMartialHeroOpts {
+  footX: number;
+  footY: number;
+  facing: 1 | -1;
+  anim: MartialHeroAnim;
+  frame: number;
+  flash?: boolean;
+  ghostTint?: 'none' | 'cyan' | 'gold';
+  alpha?: number;
+  flipY?: boolean;
+  scale?: number;
+}
+
+/**
+ * Draws a crisp nearest-neighbor Martial Hero sprite frame anchored accurately
+ * at horizontal centerX=94 (zero flip shift) and vertical footY=122 (flush on ground).
+ */
+export function drawMartialHeroFrame(
+  ctx: CanvasRenderingContext2D,
+  sheet: PlayerSpriteSheet,
+  opts: DrawMartialHeroOpts,
+): boolean {
+  if (!sheet.loaded) return false;
+  const meta = MARTIAL_HERO_META;
+  const animSpec = meta.anims[opts.anim];
+  const frameIdx = Math.max(0, Math.min(animSpec.frames - 1, Math.floor(opts.frame)));
+  const sx = frameIdx * meta.cellW;
+  const sy = animSpec.row * meta.cellH;
+  const sc = opts.scale ?? meta.renderScale;
+
+  const dw = Math.round(meta.cellW * sc);
+  const dh = Math.round(meta.cellH * sc);
+  const anchorX = Math.round(meta.centerX * sc);
+  const anchorY = Math.round(meta.footY * sc);
+  const bodyH = Math.round(meta.contentH * sc);
+
+  let src: CanvasImageSource = sheet.img;
+  if (opts.ghostTint === 'cyan' && sheet.ghostCyanCanvas) {
+    src = sheet.ghostCyanCanvas;
+  } else if (opts.ghostTint === 'gold' && sheet.ghostGoldCanvas) {
+    src = sheet.ghostGoldCanvas;
+  }
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  if (opts.alpha !== undefined) {
+    ctx.globalAlpha *= opts.alpha;
+  }
+  ctx.translate(Math.round(opts.footX), Math.round(opts.footY));
+  if (opts.flipY) {
+    ctx.translate(0, -bodyH);
+    ctx.scale(1, -1);
+  }
+  if (opts.facing === -1) {
+    ctx.scale(-1, 1);
+  }
+  ctx.drawImage(src, sx, sy, meta.cellW, meta.cellH, -anchorX, -anchorY, dw, dh);
+
+  // Subtle crisp warm-crimson + white hit flash overlay that preserves pixel-art readability
+  if (opts.flash && opts.ghostTint !== 'cyan' && opts.ghostTint !== 'gold') {
+    if (sheet.hurtTintCanvas) {
+      ctx.save();
+      ctx.globalAlpha = 0.46;
+      ctx.drawImage(sheet.hurtTintCanvas, sx, sy, meta.cellW, meta.cellH, -anchorX, -anchorY, dw, dh);
+      ctx.restore();
+    }
+    if (sheet.flashCanvas) {
+      ctx.save();
+      ctx.globalAlpha = 0.24;
+      ctx.drawImage(sheet.flashCanvas, sx, sy, meta.cellW, meta.cellH, -anchorX, -anchorY, dw, dh);
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+  return true;
+}
+
+
