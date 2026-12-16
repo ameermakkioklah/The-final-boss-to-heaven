@@ -2109,10 +2109,10 @@ export class PixelBattleEngine {
   private getWarriorHurtbox(): Box {
     const footY = this.wY + WARRIOR_FEET_OFFSET;
     return {
-      x: this.wX + 7,
-      y: footY - 40,
-      w: 18,
-      h: 40,
+      x: this.wX + 9,
+      y: footY - 30,
+      w: 14,
+      h: 30,
     };
   }
 

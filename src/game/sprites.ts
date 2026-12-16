@@ -1834,7 +1834,7 @@ export const MARTIAL_HERO_META = {
   centerX: 94,
   footY: 122,
   contentH: 52,
-  renderScale: 1.0,
+  renderScale: 0.62,
   anims: {
     idle: { row: 0, frames: 8, fps: 10 },
     run: { row: 1, frames: 8, fps: 13 },

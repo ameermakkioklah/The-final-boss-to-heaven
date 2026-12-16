@@ -463,6 +463,9 @@ function blitSprite(
  * Draws secondary slung weapon (when dual-wielding 2 weapons) OR slung shield
  * behind Martial Hero's back/rear shoulder, plus off-hand twin dagger.
  */
+const HERO_RENDER_SCALE = 0.62;
+const GEAR_DRAW_SCALE = 0.66;
+
 export function drawHeroBackGear(
   ctx: CanvasRenderingContext2D,
   opts: HeroGearDrawOpts,
@@ -471,6 +474,7 @@ export function drawHeroBackGear(
   const weapons = getWeaponAssets();
   const shields = getShieldAssets();
   const dir = opts.facing;
+  const S = HERO_RENDER_SCALE;
   const bob = opts.pose === 'run' ? (opts.animFrame % 2 === 0 ? -1 : 1) : 0;
   const idleBob = opts.pose === 'idle' ? (Math.sin(opts.elapsed * 4.2) > 0.25 ? -1 : 0) : 0;
 
@@ -478,14 +482,14 @@ export function drawHeroBackGear(
   // sling it neatly across his back/rear shoulder behind his sprite (never pasted over his chest!)
   if (opts.shield && opts.pose !== 'parry' && opts.pose !== 'guard') {
     const sAsset = shields[opts.shield];
-    const sScale = opts.shield === 'obsidian_tower' ? 0.88 : 0.92;
+    const sScale = (opts.shield === 'obsidian_tower' ? 0.88 : 0.92) * GEAR_DRAW_SCALE;
     blitSprite(
       ctx,
       sAsset.canvas,
       sAsset.pivotX,
       sAsset.pivotY,
-      opts.footX - dir * 8,
-      opts.footY - 25 + bob + idleBob,
+      opts.footX - dir * (7 * S),
+      opts.footY - 24 * S + bob + idleBob,
       dir,
       0.16,
       sScale,
@@ -495,14 +499,14 @@ export function drawHeroBackGear(
   // If player holds 2 weapons (no shield), sling the inactive slot's weapon across Martial Hero's back
   if (opts.secondaryWeapon && !opts.shield) {
     const sec = weapons[opts.secondaryWeapon];
-    const scale = opts.secondaryWeapon === 'spear' ? 0.84 : 0.9;
+    const scale = (opts.secondaryWeapon === 'spear' ? 0.84 : 0.9) * GEAR_DRAW_SCALE;
     blitSprite(
       ctx,
       sec.canvas,
       sec.pivotX,
       sec.pivotY,
-      opts.footX - dir * 7,
-      opts.footY - 26 + bob + idleBob,
+      opts.footX - dir * (6 * S),
+      opts.footY - 25 * S + bob + idleBob,
       dir,
       -2.25,
       scale,
@@ -512,23 +516,23 @@ export function drawHeroBackGear(
   // Twin Daggers: off-hand dagger held ready in rear hand during idle/run/jump/fall/windup
   if (opts.weapon === 'daggers' && opts.pose !== 'parry' && opts.pose !== 'guard') {
     const dag = weapons.daggers;
-    let ox = opts.footX - dir * 6;
-    let oy = opts.footY - 20 + bob + idleBob;
+    let ox = opts.footX - dir * (5 * S);
+    let oy = opts.footY - 21 * S + bob + idleBob;
     let ang = 2.45;
     if (opts.pose === 'windup') {
-      ox = opts.footX - dir * 4;
-      oy = opts.footY - 25;
+      ox = opts.footX - dir * (5 * S);
+      oy = opts.footY - 27 * S;
       ang = -1.95;
     } else if (opts.pose === 'active') {
-      ox = opts.footX + dir * 13;
-      oy = opts.footY - 20;
+      ox = opts.footX + dir * (11 * S);
+      oy = opts.footY - 24 * S;
       ang = opts.comboStep === 2 ? -0.45 : 0.38;
     } else if (opts.pose === 'recovery') {
-      ox = opts.footX + dir * 8;
-      oy = opts.footY - 19;
+      ox = opts.footX + dir * (8 * S);
+      oy = opts.footY - 22 * S;
       ang = 0.72;
     }
-    blitSprite(ctx, dag.canvas, dag.pivotX, dag.pivotY, ox, oy, dir, ang, 1.0);
+    blitSprite(ctx, dag.canvas, dag.pivotX, dag.pivotY, ox, oy, dir, ang, GEAR_DRAW_SCALE);
   }
 }
 
@@ -545,15 +549,16 @@ export function drawHeroEquippedGear(
   const weapons = getWeaponAssets();
   const shields = getShieldAssets();
   const dir = opts.facing;
+  const S = HERO_RENDER_SCALE;
   const idleBob = Math.sin(opts.elapsed * 4.2) > 0.25 ? -1 : 0;
   const runBob = opts.animFrame % 2 === 0 ? -1 : 1;
 
   // --- 1. MAIN HAND WEAPON (SKIP FOR KATANA — NATIVE SPRITE ALREADY HOLDS KATANA!) ---
   if (opts.weapon !== 'katana') {
     const wAsset = weapons[opts.weapon];
-    let wx = opts.footX + dir * 3;
-    let wy = opts.footY - 24 + idleBob;
-    let wAngle = -1.15;
+    let wx = opts.footX + dir * (6 * S);
+    let wy = opts.footY - 22 * S + idleBob;
+    let wAngle = -1.72;
 
     const isHeavy = opts.weapon === 'axe' || opts.weapon === 'mace';
     const isSpear = opts.weapon === 'spear';
@@ -561,124 +566,93 @@ export function drawHeroEquippedGear(
 
     switch (opts.pose) {
       case 'idle':
+        wx = opts.footX + dir * (6 * S);
+        wy = opts.footY - 22 * S + idleBob;
         if (isHeavy) {
-          // Battle Axe / Heavy Mace rested heroically over rear shoulder
-          wx = opts.footX - dir * 1;
-          wy = opts.footY - 26 + idleBob;
-          wAngle = -1.26;
+          // Handle locked in forward hand, heavy Axe / Mace rested diagonally back over shoulder
+          wAngle = -1.92;
         } else if (isSpear) {
-          // Diagonal war-lance carry over shoulder (never horizontal through waist)
-          wx = opts.footX + dir * 1;
-          wy = opts.footY - 24 + idleBob;
-          wAngle = -0.68;
+          wAngle = -0.58;
         } else if (isDaggers) {
-          // Reverse/low grip cleanly angled at weapon hand
-          wx = opts.footX + dir * 7;
-          wy = opts.footY - 19 + idleBob;
-          wAngle = 0.56;
+          wAngle = 0.48;
         } else {
-          // Broadsword rested cleanly up over rear shoulder
-          wx = opts.footX - dir * 1;
-          wy = opts.footY - 25 + idleBob;
-          wAngle = -1.18;
+          wAngle = -1.72;
         }
         break;
 
       case 'run':
       case 'roll':
+        wx = opts.footX + dir * (6 * S);
+        wy = opts.footY - 22 * S + runBob;
         if (isHeavy) {
-          wx = opts.footX - dir * 1;
-          wy = opts.footY - 26 + runBob;
-          wAngle = -1.42;
+          wAngle = -2.02;
         } else if (isSpear) {
-          wx = opts.footX + dir * 3;
-          wy = opts.footY - 24 + runBob;
-          wAngle = -0.46;
+          wAngle = -0.38;
         } else if (isDaggers) {
-          wx = opts.footX + dir * 8;
-          wy = opts.footY - 19 + runBob;
-          wAngle = 0.44;
+          wAngle = 0.42;
         } else {
-          // Broadsword angled back cleanly while sprinting
-          wx = opts.footX - dir * 2;
-          wy = opts.footY - 24 + runBob;
-          wAngle = -1.36;
+          wAngle = -1.88;
         }
         break;
 
       case 'jump':
       case 'fall':
+        wx = opts.footX + dir * (6 * S);
+        wy = opts.footY - (opts.pose === 'jump' ? 24 : 21) * S;
         if (isHeavy) {
-          wx = opts.footX - dir * 1;
-          wy = opts.footY - 28;
-          wAngle = opts.pose === 'jump' ? -1.52 : -0.95;
+          wAngle = opts.pose === 'jump' ? -2.05 : -1.45;
         } else if (isSpear) {
-          wx = opts.footX + dir * 3;
-          wy = opts.footY - 26;
-          wAngle = opts.pose === 'jump' ? -0.62 : 0.28;
+          wAngle = opts.pose === 'jump' ? -0.56 : 0.26;
         } else if (isDaggers) {
-          wx = opts.footX + dir * 8;
-          wy = opts.footY - 22;
-          wAngle = opts.pose === 'jump' ? -0.35 : 0.52;
+          wAngle = opts.pose === 'jump' ? -0.35 : 0.48;
         } else {
-          wx = opts.footX + dir * 1;
-          wy = opts.footY - 27;
-          wAngle = opts.pose === 'jump' ? -1.32 : -0.58;
+          wAngle = opts.pose === 'jump' ? -1.78 : -0.62;
         }
         break;
 
       case 'dive':
-        wx = opts.footX + dir * 4;
-        wy = opts.footY - 14;
+        wx = opts.footX + dir * (5 * S);
+        wy = opts.footY - 18 * S;
         wAngle = 1.48; // Plunging straight downward!
         break;
 
       case 'windup': {
         const p = Math.max(0, Math.min(1, opts.phaseProgress));
+        wx = opts.footX - dir * (5 * S);
+        wy = opts.footY - 28 * S;
         if (isHeavy) {
-          // Visibly heft massive Battle Axe / Heavy Mace HIGH back over shoulder!
-          wx = opts.footX - dir * (4 + p * 6);
-          wy = opts.footY - (29 + p * 9);
-          wAngle = -1.42 - p * 1.02;
+          // Handle stays locked in pulled-back hand while Axe / Mace hefts high over shoulder
+          wy = opts.footY - (28 + p * 3) * S;
+          wAngle = -2.18 - p * 0.44;
         } else if (isSpear) {
-          // Pull spear shaft back cleanly at shoulder height ready to lunge
-          wx = opts.footX - dir * (3 + p * 10);
-          wy = opts.footY - 24;
-          wAngle = -0.06;
+          wx = opts.footX - dir * ((5 + p * 3) * S);
+          wy = opts.footY - 24 * S;
+          wAngle = -0.05;
         } else if (isDaggers) {
-          wx = opts.footX + dir * (3 - p * 5);
-          wy = opts.footY - (23 + p * 3);
+          wy = opts.footY - 25 * S;
           wAngle = opts.comboStep === 2 ? 0.95 : -1.2;
         } else {
-          // Broadsword overhead/low draw coil
-          wx = opts.footX - dir * (3 + p * 5);
-          wy = opts.footY - (26 + p * 6);
-          wAngle = opts.comboStep === 2 ? 1.15 : -2.02;
+          wAngle = opts.comboStep === 2 ? 1.15 : -2.18;
         }
         break;
       }
 
       case 'active': {
         const p = Math.max(0, Math.min(1, opts.phaseProgress));
+        wx = opts.footX + dir * (11 * S);
+        wy = opts.footY - 24 * S;
         if (isHeavy) {
-          // Brutal overhead-to-ground smash!
-          wx = opts.footX + dir * (9 + p * 5);
-          wy = opts.footY - (28 - p * 11);
-          wAngle = -0.58 + p * 1.24;
+          // Brutal overhead-to-ground smash with grip locked in forward striking fist!
+          wy = opts.footY - (25 - p * 3) * S;
+          wAngle = -0.78 + p * 1.48;
         } else if (isSpear) {
-          // Explosive long forward lance thrust!
           const lunge = Math.sin(Math.min(1, p * 1.35) * Math.PI * 0.5);
-          wx = opts.footX + dir * (6 + lunge * 16);
-          wy = opts.footY - 24;
+          wx = opts.footX + dir * ((11 + lunge * 5) * S);
           wAngle = 0.0;
         } else if (isDaggers) {
-          wx = opts.footX + dir * (11 + p * 5);
-          wy = opts.footY - 22;
+          wx = opts.footX + dir * ((11 + p * 2) * S);
           wAngle = opts.comboStep === 2 ? -0.48 + p * 0.96 : 0.52 - p * 0.96;
         } else {
-          // Broadsword sweeping arc
-          wx = opts.footX + dir * (10 + p * 5);
-          wy = opts.footY - 24;
           wAngle = opts.comboStep === 2 ? 0.58 - p * 1.22 : -0.62 + p * 1.32;
         }
         break;
@@ -686,49 +660,43 @@ export function drawHeroEquippedGear(
 
       case 'recovery': {
         const p = Math.max(0, Math.min(1, opts.phaseProgress));
+        wx = opts.footX + dir * ((11 - p * 4) * S);
+        wy = opts.footY - (22 + p * 2) * S;
         if (isHeavy) {
-          // Heavy follow-through held low near floor before lifting back to shoulder
-          wx = opts.footX + dir * (10 - p * 8);
-          wy = opts.footY - (16 + p * 8);
-          wAngle = 0.68 - p * 1.35;
+          wAngle = 0.7 - p * 1.45;
         } else if (isSpear) {
-          wx = opts.footX + dir * (18 - p * 14);
-          wy = opts.footY - 24;
+          wx = opts.footX + dir * ((14 - p * 6) * S);
+          wy = opts.footY - 24 * S;
           wAngle = -0.52 * p;
         } else if (isDaggers) {
-          wx = opts.footX + dir * (10 - p * 3);
-          wy = opts.footY - 20;
           wAngle = (opts.comboStep === 2 ? -0.35 : 0.58) * (1 - p * 0.35);
         } else {
-          wx = opts.footX + dir * (10 - p * 9);
-          wy = opts.footY - (22 + p * 3);
-          wAngle = (opts.comboStep === 2 ? -0.48 : 0.62) * (1 - p) - 1.1 * p;
+          wAngle = (opts.comboStep === 2 ? -0.48 : 0.62) * (1 - p) - 1.55 * p;
         }
         break;
       }
 
       case 'parry':
       case 'guard':
-        // Weapon tucked cleanly behind shoulder while shield is raised front-and-center
-        wx = opts.footX - dir * 3;
-        wy = opts.footY - 25;
-        wAngle = isHeavy ? -1.48 : -1.22;
+        wx = opts.footX - dir * (3 * S);
+        wy = opts.footY - 24 * S;
+        wAngle = isHeavy ? -1.85 : -1.55;
         break;
 
       case 'hurt':
-        wx = opts.footX - dir * 4;
-        wy = opts.footY - 23;
-        wAngle = -1.25;
+        wx = opts.footX - dir * (4 * S);
+        wy = opts.footY - 23 * S;
+        wAngle = -1.45;
         break;
     }
 
-    // Draw the equipped custom weapon
-    blitSprite(ctx, wAsset.canvas, wAsset.pivotX, wAsset.pivotY, wx, wy, dir, wAngle, 1.0);
+    // Draw the equipped custom weapon scaled cleanly to Martial Hero's hand
+    blitSprite(ctx, wAsset.canvas, wAsset.pivotX, wAsset.pivotY, wx, wy, dir, wAngle, GEAR_DRAW_SCALE);
 
     // Heavy wind-up anticipation glint at weapon head (Axe / Mace)
     if (opts.pose === 'windup' && isHeavy) {
       const pulse = Math.floor(opts.elapsed * 24) % 2 === 0;
-      const tipDist = opts.weapon === 'axe' ? 28 : 26;
+      const tipDist = (opts.weapon === 'axe' ? 28 : 26) * GEAR_DRAW_SCALE;
       const gx = Math.round(wx + Math.cos(wAngle) * tipDist * dir);
       const gy = Math.round(wy + Math.sin(wAngle) * tipDist);
       ctx.fillStyle = pulse ? '#fff7d6' : '#fbbf24';
@@ -742,11 +710,11 @@ export function drawHeroEquippedGear(
   // --- 2. EQUIPPED SHIELD: SNAP BOLDLY IN FRONT ONLY ON ACTIVE PARRY OR GUARD! ---
   if (opts.shield && (opts.pose === 'parry' || opts.pose === 'guard')) {
     const sAsset = shields[opts.shield];
-    const sx = opts.footX + dir * (opts.pose === 'parry' ? 16 : 14);
-    const sy = opts.footY - (opts.pose === 'parry' ? 24 : 23);
+    const sx = opts.footX + dir * ((opts.pose === 'parry' ? 14 : 12) * S);
+    const sy = opts.footY - (opts.pose === 'parry' ? 24 : 23) * S;
     const sAngle = opts.pose === 'parry' ? -0.06 : 0;
 
-    blitSprite(ctx, sAsset.canvas, sAsset.pivotX, sAsset.pivotY, sx, sy, dir, sAngle, 1.05);
+    blitSprite(ctx, sAsset.canvas, sAsset.pivotX, sAsset.pivotY, sx, sy, dir, sAngle, 0.72);
 
     // Bright metallic edge glint & parry sheen while parrying or guarding!
     const flashAlpha = opts.pose === 'parry' ? Math.max(0.32, 1 - opts.phaseProgress * 0.62) : 0.45;
